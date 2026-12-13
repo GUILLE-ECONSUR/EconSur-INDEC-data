@@ -42,6 +42,14 @@ Valor real = nominal × IPC(período base) / IPC(período). El IPC nacional comi
 
 La desestacionalización propia con X-13 no está incluida. Las series desestacionalizadas de EMAE e IPI son las que publica INDEC.
 
+## Gráficos
+
+- **Tipos por serie:** línea continua, con marcadores o discontinua; área, apilada o 100%; columnas, apiladas o 100%.
+- **Etiqueta:** último valor, máximo y mínimo. Si el último coincide con uno de ellos, se muestra solo el último.
+- **Base 100:** en la fecha que ingreses. Si la serie no tiene ese dato, usa el siguiente y lo avisa.
+- **PNG a 300 ppp:** página (17 cm) o media página (10 cm), con fondo claro, ejes negros, sin título y "Fuente: EconSur en base a INDEC". Insertalo en el documento sin agrandarlo ni achicarlo para conservar el tamaño de letra.
+- **Temas:** claro, intermedio y oscuro. No afectan el PNG.
+
 ## Cómo funciona
 
 - El navegador consulta `/api/indec/[dataset]`; el servidor agrega el token, valida columnas y cachea cada respuesta 1 hora en la CDN.

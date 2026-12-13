@@ -16,7 +16,7 @@ export type Spec = {
   /** Pide la serie desestacionalizada que publica INDEC. */
   adjusted?: boolean;
 };
-export type Settings = { base: string; frequency: 0 | 4 | 1; cpiRegion: string };
+export type Settings = { base: string; frequency: 0 | 4 | 1; cpiRegion: string; rebase?: boolean };
 
 /** Series en pesos o índices de precios: tiene sentido dividirlas por el IPC. */
 const DEFLATABLE = ['salarios', 'canastas', 'crianza', 'icc', 'redeterminacion', 'sipm', 'ipc'];
@@ -90,7 +90,12 @@ export function transform(loaded: Loaded, settings: Settings, cpi: S.TimeSeries 
   }
 
   // En series que ya son tasas solo tienen sentido el nivel y las diferencias.
-  const calc: Calc = rate && !['level', 'mom', 'yoy'].includes(spec.calc) ? 'level' : spec.calc;
+  let calc: Calc = rate && !['level', 'mom', 'yoy'].includes(spec.calc) ? 'level' : spec.calc;
+  // "Base 100" general: se aplica a los niveles; una tasa no se puede indexar.
+  if (settings.rebase) {
+    if (rate) warning = 'Es una tasa: no se lleva a base 100.';
+    else calc = 'index';
+  }
   if (calc === 'mom') s = rate ? S.difference(s, 1) : S.percentChange(s, 1);
   if (calc === 'yoy') s = rate ? S.difference(s, s.freq) : S.percentChange(s, s.freq);
   if (calc === 'ytd') s = S.sinceDecember(s);
@@ -100,6 +105,11 @@ export function transform(loaded: Loaded, settings: Settings, cpi: S.TimeSeries 
     const month = monthKey(settings.base) ?? indexFrom;
     const keys = S.sortedKeys(s);
     const base = (month !== undefined && keys.find(t => S.endMonth(t, s.freq) >= month)) || keys[0];
+    if (month !== undefined && base !== undefined && S.endMonth(base, s.freq) - month >= 12 / s.freq) {
+      warning = `No hay dato en la fecha base elegida: se usa ${S.formatPeriod(base, s.freq)}.`;
+    } else if (month !== undefined && keys.length && !keys.some(t => S.endMonth(t, s.freq) >= month)) {
+      warning = `La serie termina antes de la fecha base: se usa ${S.formatPeriod(base!, s.freq)}.`;
+    }
     if (base !== undefined) {
       baseText = ` (${S.formatPeriod(base, s.freq)} = 100)`;
       s = S.rebase(s, [base]);

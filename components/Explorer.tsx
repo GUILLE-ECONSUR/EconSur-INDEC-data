@@ -1,8 +1,9 @@
 'use client';
 import { useState } from 'react';
-import { CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { ChevronLeft, ChevronRight, Download, FileSpreadsheet, Info, Search, Table2 } from 'lucide-react';
 import { conventionalSigns, type Dataset } from '@/lib/catalog';
+import * as S from '@/lib/stats';
+import Chart from './Chart';
 import { useAsync, useDebounced } from '@/lib/hooks';
 import { downloadCsv, downloadExcel } from '@/lib/export';
 import { fetchAll, fmt, isRate, loadOptions, loadSeries, optionLabel, periodLabel, query, resolveSelection, selectionParams, type Selection } from '@/lib/series';
@@ -12,6 +13,7 @@ const label = (s: string) => s.replace(/_/g, ' ');
 
 export default function Explorer({ ds, version }: { ds: Dataset; version: number }) {
   const [chosen, setChosen] = useState<Selection>({});
+  const [base, setBase] = useState('');
   const [measureField, setMeasureField] = useState(ds.measures[0]?.field ?? '');
   const [onlySeries, setOnlySeries] = useState(ds.dims.length > 0);
   const [search, setSearch] = useState('');
@@ -85,6 +87,14 @@ export default function Explorer({ ds, version }: { ds: Dataset; version: number
   const change = last && previous ? (rate ? last.value! - previous.value! : previous.value ? (last.value! / previous.value - 1) * 100 : null) : null;
   const error = options.error || series.error || table.error;
 
+  // Base 100 en la fecha que ingrese el usuario (o el primer dato posterior).
+  const baseMonth = !rate && base ? S.parsePeriod(base.replace('-', ''))?.t : undefined;
+  const basePoint = baseMonth === undefined ? undefined : points.find(p => {
+    const parsed = S.parsePeriod(p.period);
+    return !!parsed && !!p.value && S.endMonth(parsed.t, parsed.freq) >= baseMonth;
+  });
+  const chartValues = points.map(p => (baseMonth === undefined ? p.value : basePoint && p.value !== null ? (p.value / basePoint.value!) * 100 : null));
+
   return (
     <div className="data-panel">
       <div className="data-title">
@@ -134,15 +144,18 @@ export default function Explorer({ ds, version }: { ds: Dataset; version: number
             {!!series.data?.suppressed && <div className="notice">{fmt(series.data.suppressed)} celdas sin valor (secreto estadístico) no están incluidas en los totales.</div>}
             {numeric.length ? (
               <>
-                <ResponsiveContainer width="100%" height={260}>
-                  <LineChart data={points.map(p => ({ ...p, label: periodLabel(p.period) }))} margin={{ top: 8, right: 16, left: 0, bottom: 0 }}>
-                    <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#edf0f4" />
-                    <XAxis dataKey="label" tick={{ fontSize: 10, fill: '#7c8797' }} minTickGap={25} axisLine={false} tickLine={false} />
-                    <YAxis tick={{ fontSize: 10, fill: '#7c8797' }} axisLine={false} tickLine={false} width={72} domain={['auto', 'auto']} tickFormatter={v => new Intl.NumberFormat('es-AR', { notation: 'compact' }).format(v)} />
-                    <Tooltip formatter={(v: unknown) => fmt(v)} contentStyle={{ border: '1px solid #e8edf3', borderRadius: 10, fontSize: 11 }} />
-                    <Line type="monotone" dataKey="value" name={measure.label} stroke="#2676d2" strokeWidth={2.5} dot={numeric.length < 30} isAnimationActive={false} />
-                  </LineChart>
-                </ResponsiveContainer>
+                {!rate && (
+                  <div className="filters">
+                    <label className="dim">Base 100 en
+                      <input type="month" className="date-input" value={base} onChange={e => setBase(e.target.value)} />
+                    </label>
+                    {base && <button className="clear-filters" onClick={() => setBase('')}>Ver valores originales</button>}
+                    {base && basePoint && <span className="updated">{periodLabel(basePoint.period)} = 100</span>}
+                    {base && !basePoint && <span className="updated">No hay datos desde esa fecha.</span>}
+                  </div>
+                )}
+                <Chart name={`econsur-${ds.id}`} labels={points.map(p => periodLabel(p.period))} height={340}
+                  series={[{ key: 'serie', name: `${ds.title}${ds.measures.length > 1 ? ` · ${measure.label}` : ''}`, color: '#257de0', axis: 'left', unit: baseMonth !== undefined ? 'base 100' : measure.unit ?? resolved?.selection.unidad_de_medida ?? (rate ? '%' : 'índice'), values: chartValues }]} />
                 <div className="analysis-strip">
                   <div><small>{projection ? 'Valor para el año en curso' : 'Último valor'}</small><strong>{fmt(last?.value)}</strong></div>
                   <div><small>{rate ? 'Cambio vs. anterior (p.p.)' : 'Variación vs. período anterior'}</small><strong>{change === null ? '—' : `${change >= 0 ? '+' : ''}${fmt(change)}${rate ? ' p.p.' : '%'}`}</strong></div>

@@ -6,6 +6,7 @@ import MetricCard, { cards } from './MetricCard';
 import Explorer from './Explorer';
 import Compare from './Compare';
 import Lab from './Lab';
+import ThemeSwitch from './ThemeSwitch';
 
 type View = 'series' | 'compare' | 'dictionary' | 'lab';
 
@@ -59,6 +60,7 @@ export default function Dashboard() {
         <header className="topbar">
           {hidden && <button className="refresh menu-open" onClick={toggleMenu}><PanelLeftOpen size={14} /> Menú</button>}
           <div className="topbar-title"><div className="eyebrow">ECONSUR · ARGENTINA · DATOS ABIERTOS</div><h1>Observatorio económico</h1><p>Indicadores oficiales para analizar la economía y la sociedad argentinas.</p></div>
+          <ThemeSwitch />
           <a className="source-link" href="https://api.indec.gob.ar/datasets" target="_blank" rel="noreferrer">Catálogo API-INDEC <ExternalLink size={14} /></a>
         </header>
 
@@ -127,7 +129,7 @@ export default function Dashboard() {
           <p>Los valores se presentan en la unidad publicada por el INDEC. Las variaciones calculadas por el tablero son operaciones propias y pueden diferir de los informes técnicos por redondeos o metodología.</p>
           <div className="sign-grid">{Object.entries(conventionalSigns).map(([sign, text]) => <span key={sign}><b>{sign}</b> {text}</span>)}</div>
         </section>
-        <footer>Fuente: elaboración propia con base en datos del <a href="https://api.indec.gob.ar/" target="_blank" rel="noreferrer">Catálogo API-INDEC</a>. Licencia indicada por INDEC: Creative Commons CC BY-SA 4.0. <span>Series AR · EconSur · Versión 4.0</span></footer>
+        <footer>Fuente: elaboración propia con base en datos del <a href="https://api.indec.gob.ar/" target="_blank" rel="noreferrer">Catálogo API-INDEC</a>. Licencia indicada por INDEC: Creative Commons CC BY-SA 4.0. <span>Series AR · EconSur · Versión 5.0</span></footer>
       </section>
     </main>
   );

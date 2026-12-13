@@ -1,12 +1,12 @@
 'use client';
 import { useState } from 'react';
-import { CartesianGrid, Legend, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { Info } from 'lucide-react';
 import { datasets } from '@/lib/catalog';
 import { useAsync } from '@/lib/hooks';
+import Chart from './Chart';
 import { byId, fmt, loadOptions, loadSeries, optionLabel, periodLabel, resolveSelection } from '@/lib/series';
 
-const COLORS = ['#2676d2', '#16a085', '#8b6bd6', '#d18a3b', '#d15d69', '#648b45'];
+const COLORS = ['#257de0', '#f47230', '#00b894', '#f2a600', '#ee7fac', '#008a17'];
 const MAX_SERIES = COLORS.length;
 
 export default function Compare({ version }: { version: number }) {
@@ -57,16 +57,8 @@ export default function Compare({ version }: { version: number }) {
                 <select value={basePeriod} onChange={e => setBase(e.target.value)}>{valid.map(p => <option key={p} value={p}>{periodLabel(p)}</option>)}</select>
               </label>
             </div>
-            <ResponsiveContainer width="100%" height={340}>
-              <LineChart data={chart}>
-                <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#edf0f4" />
-                <XAxis dataKey="period" tick={{ fontSize: 10, fill: '#7c8797' }} minTickGap={24} />
-                <YAxis tick={{ fontSize: 10, fill: '#7c8797' }} />
-                <Tooltip formatter={(v: unknown) => fmt(v)} />
-                <Legend wrapperStyle={{ fontSize: 11 }} />
-                {data!.map((s, i) => <Line key={s.id} dataKey={s.id} name={byId(s.id).title} stroke={COLORS[i]} strokeWidth={2} dot={false} isAnimationActive={false} />)}
-              </LineChart>
-            </ResponsiveContainer>
+            <Chart name="econsur-comparador" height={380} labels={chart.map(row => String(row.period))}
+              series={data!.map((s, i) => ({ key: s.id, name: byId(s.id).title, color: COLORS[i], axis: 'left' as const, unit: `${periodLabel(basePeriod)} = 100`, values: chart.map(row => row[s.id] as number) }))} />
             <ul className="series-notes">{data!.map(s => <li key={s.id}><b>{byId(s.id).title}:</b> {s.description}</li>)}</ul>
           </div>
         )}
