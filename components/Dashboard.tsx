@@ -1,0 +1,110 @@
+'use client';
+import { useState } from 'react';
+import { BarChart3, Database, ExternalLink, GitCompareArrows, Info, RefreshCw } from 'lucide-react';
+import { categories, conventionalSigns, datasets } from '@/lib/catalog';
+import MetricCard, { cards } from './MetricCard';
+import Explorer from './Explorer';
+import Compare from './Compare';
+
+type View = 'series' | 'compare' | 'dictionary';
+
+const HEADINGS: Record<View, [string, string]> = {
+  series: ['Explorador de datos', 'Elegí una serie, analizala y descargá las observaciones originales del INDEC.'],
+  compare: ['Comparador de series', 'Comparación temporal con base 100 en un período común.'],
+  dictionary: ['Catálogo de indicadores', 'Los servicios de la API-INDEC integrados, con sus columnas.']
+};
+
+export default function Dashboard() {
+  const [view, setView] = useState<View>('series');
+  const [category, setCategory] = useState('Todas');
+  const [selected, setSelected] = useState('ipc');
+  const [version, setVersion] = useState(0);
+
+  const ds = datasets.find(d => d.id === selected) ?? datasets[0];
+  const visible = category === 'Todas' ? datasets : datasets.filter(d => d.category === category);
+  const nav = (id: View, icon: React.ReactNode, text: string) => (
+    <button className={view === id ? 'nav-item active' : 'nav-item'} onClick={() => setView(id)} aria-label={text}>{icon} {text}</button>
+  );
+
+  return (
+    <main className="shell">
+      <aside className="sidebar">
+        <div className="brand"><div className="brand-mark">S<span>AR</span></div><div><strong>Series AR</strong><small>Observatorio económico</small></div></div>
+        <div className="side-label">PLATAFORMA</div>
+        {nav('series', <BarChart3 size={17} />, 'Panel de indicadores')}
+        {nav('dictionary', <Database size={17} />, 'Catálogo estadístico')}
+        {nav('compare', <GitCompareArrows size={17} />, 'Comparador')}
+        <div className="side-foot"><span className="live-dot" /> Fuente oficial <small>INDEC · API REST</small></div>
+      </aside>
+
+      <section className="main">
+        <header className="topbar">
+          <div><div className="eyebrow">ARGENTINA · DATOS ABIERTOS</div><h1>Observatorio económico</h1><p>Indicadores oficiales para analizar la economía y la sociedad argentinas.</p></div>
+          <a className="source-link" href="https://api.indec.gob.ar/datasets" target="_blank" rel="noreferrer">Catálogo API-INDEC <ExternalLink size={14} /></a>
+        </header>
+
+        <div className="section-head">
+          <div><h2>Últimos datos publicados</h2><p>Indicadores destacados · último período disponible de cada serie.</p></div>
+          <button className="refresh" onClick={() => setVersion(v => v + 1)}><RefreshCw size={14} /> Actualizar</button>
+        </div>
+        <div className="metrics-grid">{cards.map(card => <MetricCard key={card.dataset} card={card} version={version} />)}</div>
+
+        <section className="explorer">
+          <div className="section-head explorer-heading">
+            <div><h2>{HEADINGS[view][0]}</h2><p>{HEADINGS[view][1]}</p></div>
+            <span className="count-pill">{datasets.length} servicios de INDEC</span>
+          </div>
+
+          {view === 'dictionary' && (
+            <div className="dictionary-grid">
+              {categories.filter(c => c !== 'Todas').map(c => (
+                <section className="dictionary-category" key={c}>
+                  <h3>{c}</h3>
+                  {datasets.filter(d => d.category === c).map(d => (
+                    <button className="dictionary-item" key={d.id} onClick={() => { setSelected(d.id); setCategory(c); setView('series'); }}>
+                      <strong>{d.title}</strong><span>/{d.endpoint}</span><small title={d.fields.join(', ')}>{d.fields.length} campos · clave primaria de {d.primaryKey.length}</small>
+                    </button>
+                  ))}
+                </section>
+              ))}
+            </div>
+          )}
+
+          {view === 'compare' && <Compare version={version} />}
+
+          {view === 'series' && (
+            <>
+              <div className="tabs">
+                {categories.map(c => (
+                  <button key={c} className={category === c ? 'tab active' : 'tab'} onClick={() => {
+                    setCategory(c);
+                    if (c !== 'Todas' && ds.category !== c) setSelected(datasets.find(d => d.category === c)!.id);
+                  }}>{c}</button>
+                ))}
+              </div>
+              <div className="workspace">
+                <div className="dataset-list">
+                  <div className="list-title">CONJUNTOS DE DATOS</div>
+                  {visible.map(d => (
+                    <button key={d.id} className={selected === d.id ? 'dataset-item selected' : 'dataset-item'} onClick={() => setSelected(d.id)}>
+                      <span className="dataset-name">{d.title}</span><span className="dataset-cat">{d.category}</span>
+                    </button>
+                  ))}
+                </div>
+                {/* `key` reinicia filtros al cambiar de conjunto. */}
+                <Explorer key={ds.id} ds={ds} version={version} />
+              </div>
+            </>
+          )}
+        </section>
+
+        <section className="methodology">
+          <h3><Info size={15} /> Criterios de lectura</h3>
+          <p>Los valores se presentan en la unidad publicada por el INDEC. Las variaciones calculadas por el tablero son operaciones propias y pueden diferir de los informes técnicos por redondeos o metodología.</p>
+          <div className="sign-grid">{Object.entries(conventionalSigns).map(([sign, text]) => <span key={sign}><b>{sign}</b> {text}</span>)}</div>
+        </section>
+        <footer>Fuente: elaboración propia con base en datos del <a href="https://api.indec.gob.ar/" target="_blank" rel="noreferrer">Catálogo API-INDEC</a>. Licencia indicada por INDEC: Creative Commons CC BY-SA 4.0. <span>Series AR · Versión 3.0</span></footer>
+      </section>
+    </main>
+  );
+}

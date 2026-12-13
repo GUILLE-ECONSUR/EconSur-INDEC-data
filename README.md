@@ -1,0 +1,47 @@
+# Series AR · Observatorio económico INDEC
+
+Tablero web (Next.js 16, TypeScript, Recharts) sobre los **19 servicios** de la [API-INDEC](https://api.indec.gob.ar/datasets).
+
+## Publicar en Vercel
+
+1. Registrate en <https://api.indec.gob.ar>, verificá el correo y generá el token en **Gestionar la cuenta**. Se muestra una sola vez; según las preguntas frecuentes de INDEC vence a los 12 meses. Generar otro anula el anterior.
+2. Probá la conexión en tu computadora (Node 22.18 o superior):
+   ```bash
+   npm ci
+   cp .env.example .env.local   # completar INDEC_API_TOKEN
+   npm run verificar-api        # debe terminar sin errores
+   npm run dev                  # http://localhost:3000
+   ```
+3. Subí el proyecto a GitHub (nunca `.env.local`).
+4. En Vercel: **Add New → Project → Import**. Framework: Next.js.
+5. En **Environment Variables** agregá `INDEC_API_TOKEN` (Production y Preview). Marcalo como *Sensitive*.
+6. **Deploy**. Si cambiás el token, hay que volver a desplegar.
+
+## Servicios integrados
+
+| Categoría | Endpoints |
+|---|---|
+| Precios | `ipc_nacional`, `valorizacion_canastas_cba_cbt`, `canasta-crianza`, `sipm_precios_mayoristas` |
+| Condiciones de vida | `pobreza_eph` |
+| Trabajo e ingresos | `mercado_trabajo_eph`, `indice_salarios` |
+| Actividad | `estimador-mensual-de-actividad-economica-nivel-general`, `estimador-mensual-de-actividad-economica-sectores` |
+| Industria y minería | `ipi_manufacturero`, `ipi_minero` |
+| Construcción | `icc_precios_construccion`, `redeterminacion_precios_contratos_obras_publicas` |
+| Comercio exterior | `comercio_exterior_exportacion_bienes`, `comercio_exterior_importacion_bienes`, `comercio_exterior_nomenclaturas` |
+| Población | `proyecciones_poblacion_nacional_2022_2040`, `proyecciones_poblacion_jurisdiccion_2022_2040`, `estimaciones_poblacion_departamento_2022_2035` |
+
+## Cómo funciona
+
+- El navegador consulta `/api/indec/[dataset]`; el servidor agrega el token, valida columnas y cachea cada respuesta 1 hora en la CDN.
+- Las series disponibles se leen de la API (combinaciones del último período). Las series discontinuadas se ven en la tabla, con "Solo la serie elegida" desactivado.
+- Comercio exterior suma filas por período con las funciones de agregación de la API. Las celdas bajo secreto estadístico no se suman.
+- Para agregar un conjunto, editá `lib/catalog.ts`.
+
+## Limitaciones
+
+- El proxy es público: cualquier visitante consume la cuota de tu token. Para un sitio con tráfico, activá en Vercel una regla de *rate limiting* sobre `/api/indec/*` o protegé el despliegue.
+- El tablero no reemplaza las publicaciones oficiales. Cotejá cifras clave con los informes técnicos.
+
+## Fuente y licencia
+
+INDEC, Catálogo API-INDEC. Licencia Creative Commons CC BY-SA 4.0, salvo contenidos indicados.

@@ -1,0 +1,213 @@
+'use client';
+import { useState } from 'react';
+import { CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
+import { ChevronLeft, ChevronRight, Download, FileSpreadsheet, Info, Search, Table2 } from 'lucide-react';
+import { conventionalSigns, type Dataset } from '@/lib/catalog';
+import { useAsync, useDebounced } from '@/lib/hooks';
+import { downloadCsv, downloadExcel } from '@/lib/export';
+import { fetchAll, fmt, isRate, loadOptions, loadSeries, optionLabel, periodLabel, query, resolveSelection, selectionParams, type Selection } from '@/lib/series';
+
+const MAX_EXPORT_PAGES = 50;
+const label = (s: string) => s.replace(/_/g, ' ');
+
+export default function Explorer({ ds, version }: { ds: Dataset; version: number }) {
+  const [chosen, setChosen] = useState<Selection>({});
+  const [measureField, setMeasureField] = useState(ds.measures[0]?.field ?? '');
+  const [onlySeries, setOnlySeries] = useState(ds.dims.length > 0);
+  const [search, setSearch] = useState('');
+  const [searchField, setSearchField] = useState('');
+  const [yearFrom, setYearFrom] = useState('');
+  const [yearTo, setYearTo] = useState('');
+  const [page, setPage] = useState(0);
+  const [limit, setLimit] = useState(100);
+  const [sort, setSort] = useState('');
+  const [exporting, setExporting] = useState('');
+  const [exportMessage, setExportMessage] = useState('');
+
+  const measure = ds.measures.find(m => m.field === measureField) ?? ds.measures[0];
+  const options = useAsync(`options:${ds.id}:${version}`, signal => loadOptions(ds, signal));
+  const resolved = options.data ? resolveSelection(ds, options.data, chosen) : undefined;
+  const selectionKey = resolved ? JSON.stringify(resolved.selection) : '';
+  // Las tablas sin dimensiones o los totales de comercio no dependen del listado de opciones.
+  const seriesReady = !!measure && (!!resolved || ds.aggregate);
+  const series = useAsync(seriesReady ? `series:${ds.id}:${version}:${measureField}:${selectionKey}` : '', signal =>
+    loadSeries(ds, resolved?.selection ?? {}, measure, signal));
+
+  // Filtros de la tabla de observaciones.
+  const textFields = ds.fields.filter(f => !ds.numeric.includes(f) && f !== 'observaciones');
+  const effectiveSearchField = textFields.includes(searchField) ? searchField : textFields.includes('descripcion') ? 'descripcion' : textFields[0];
+  const debouncedSearch = useDebounced(search.trim());
+  const yearColumn = ds.fields.includes('anio') ? 'anio' : ds.fields.includes('Anio') ? 'Anio' : '';
+  const from = useDebounced(yearFrom);
+  const to = useDebounced(yearTo);
+
+  const tableParams = () => {
+    const p = onlySeries && resolved ? selectionParams(ds, resolved.selection) : new URLSearchParams();
+    if (debouncedSearch) p.append(effectiveSearchField, `ilike.*${debouncedSearch.replace(/\*/g, ' ')}*`);
+    if (yearColumn && from.length === 4) p.append(yearColumn, `gte.${from}`);
+    if (yearColumn && to.length === 4) p.append(yearColumn, `lte.${to}`);
+    // La clave primaria completa garantiza una paginación estable.
+    const first = sort || (ds.dateField ? `${ds.dateField}.desc` : '');
+    const column = first.split('.')[0];
+    p.set('order', [first, ...ds.primaryKey.filter(k => k !== column)].filter(Boolean).join(','));
+    return p;
+  };
+  const tableReady = !onlySeries || !!resolved;
+  const pageParams = tableReady ? (() => { const p = tableParams(); p.set('limit', String(limit)); p.set('offset', String(page * limit)); p.set('count', '1'); return p.toString(); })() : '';
+  const table = useAsync(pageParams ? `table:${ds.id}:${version}:${pageParams}` : '', signal => query(ds.id, new URLSearchParams(pageParams), signal));
+  const rows = table.data?.rows ?? [];
+  const total = table.data?.total ?? null;
+
+  const exportAll = async (kind: 'csv' | 'xlsx') => {
+    setExporting(kind);
+    setExportMessage('');
+    try {
+      const all = await fetchAll(ds.id, tableParams(), MAX_EXPORT_PAGES);
+      const name = `series-ar-${ds.id}`;
+      if (kind === 'csv') downloadCsv(name, ds.fields, all.rows);
+      else await downloadExcel(name, ds.fields, all.rows);
+      setExportMessage(all.truncated ? `Se descargaron las primeras ${fmt(all.rows.length)} filas. Acotá los filtros para obtener el resto.` : `Se descargaron ${fmt(all.rows.length)} filas.`);
+    } catch (e) {
+      setExportMessage(e instanceof Error ? e.message : 'No se pudo generar la descarga.');
+    } finally {
+      setExporting('');
+    }
+  };
+
+  const points = series.data?.points ?? [];
+  const numeric = points.filter(p => p.value !== null);
+  // En proyecciones de población se toma el año en curso, no el último año proyectado.
+  const projection = ds.dateField === 'fecha';
+  const current = projection ? numeric.filter(p => Number(p.period) <= new Date().getFullYear()) : numeric;
+  const last = current[current.length - 1];
+  const previous = current[current.length - 2];
+  const rate = !!measure && isRate(resolved?.selection ?? {}, measure);
+  const change = last && previous ? (rate ? last.value! - previous.value! : previous.value ? (last.value! / previous.value - 1) * 100 : null) : null;
+  const error = options.error || series.error || table.error;
+
+  return (
+    <div className="data-panel">
+      <div className="data-title">
+        <div>
+          <div className="eyebrow">{ds.category.toUpperCase()}</div>
+          <h3>{ds.title}</h3>
+          <p>{ds.description}</p>
+          {ds.notes && <p className="catalog-note"><Info size={12} /> {ds.notes}</p>}
+        </div>
+        <div className="export-actions">
+          <button className="download" onClick={() => exportAll('csv')} disabled={!!exporting || !rows.length}><Download size={14} /> {exporting === 'csv' ? 'Generando…' : 'CSV'}</button>
+          <button className="download" onClick={() => exportAll('xlsx')} disabled={!!exporting || !rows.length}><FileSpreadsheet size={14} /> {exporting === 'xlsx' ? 'Generando…' : 'Excel'}</button>
+        </div>
+      </div>
+      {exportMessage && <div className="notice" role="status">{exportMessage}</div>}
+      {error && <div className="notice error"><strong>No se pudo consultar la API.</strong><span>{error}</span></div>}
+
+      {measure ? (
+        <>
+          <div className="filters">
+            {ds.measures.length > 1 && (
+              <label className="dim">Variable
+                <select value={measureField} onChange={e => setMeasureField(e.target.value)}>{ds.measures.map(m => <option key={m.field} value={m.field}>{m.label}</option>)}</select>
+              </label>
+            )}
+            {resolved?.choices.map(({ dim, options: values }) => {
+              const names = options.data?.labels[dim];
+              return (
+                <label className="dim" key={dim}>{label(dim.replace(/_cod$/, ''))}
+                  <select value={resolved.selection[dim] ?? ''} onChange={e => { setChosen(c => ({ ...c, [dim]: e.target.value })); setPage(0); }}>
+                    {ds.aggregate && <option value="">Total (todos)</option>}
+                    {values.map(v => <option key={v} value={v}>{optionLabel(v, names)}</option>)}
+                  </select>
+                </label>
+              );
+            })}
+            {options.loading && <span className="updated">Cargando series disponibles…</span>}
+          </div>
+          {options.data?.truncated && <div className="notice">El listado de series es muy extenso y se muestra incompleto. La tabla de abajo permite buscar el resto.</div>}
+
+          <div className="chart-card">
+            <div className="chart-head">
+              <div><strong>Evolución temporal</strong><small>{series.loading ? 'Consultando histórico…' : `${numeric.length} observaciones de la serie seleccionada`}</small></div>
+              <span className="chart-unit">{measure.unit ?? resolved?.selection.unidad_de_medida ?? 'Unidad publicada por INDEC'}</span>
+            </div>
+            {series.data?.duplicated && <div className="notice error">La selección todavía devuelve varios valores por período. Revisá los filtros antes de usar el gráfico.</div>}
+            {!!series.data?.suppressed && <div className="notice">{fmt(series.data.suppressed)} celdas sin valor (secreto estadístico) no están incluidas en los totales.</div>}
+            {numeric.length ? (
+              <>
+                <ResponsiveContainer width="100%" height={260}>
+                  <LineChart data={points.map(p => ({ ...p, label: periodLabel(p.period) }))} margin={{ top: 8, right: 16, left: 0, bottom: 0 }}>
+                    <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#edf0f4" />
+                    <XAxis dataKey="label" tick={{ fontSize: 10, fill: '#7c8797' }} minTickGap={25} axisLine={false} tickLine={false} />
+                    <YAxis tick={{ fontSize: 10, fill: '#7c8797' }} axisLine={false} tickLine={false} width={72} domain={['auto', 'auto']} tickFormatter={v => new Intl.NumberFormat('es-AR', { notation: 'compact' }).format(v)} />
+                    <Tooltip formatter={(v: unknown) => fmt(v)} contentStyle={{ border: '1px solid #e8edf3', borderRadius: 10, fontSize: 11 }} />
+                    <Line type="monotone" dataKey="value" name={measure.label} stroke="#2676d2" strokeWidth={2.5} dot={numeric.length < 30} isAnimationActive={false} />
+                  </LineChart>
+                </ResponsiveContainer>
+                <div className="analysis-strip">
+                  <div><small>{projection ? 'Valor para el año en curso' : 'Último valor'}</small><strong>{fmt(last?.value)}</strong></div>
+                  <div><small>{rate ? 'Cambio vs. anterior (p.p.)' : 'Variación vs. período anterior'}</small><strong>{change === null ? '—' : `${change >= 0 ? '+' : ''}${fmt(change)}${rate ? ' p.p.' : '%'}`}</strong></div>
+                  <div><small>{projection ? 'Año' : 'Último período'}</small><strong>{periodLabel(last?.period)}</strong></div>
+                </div>
+              </>
+            ) : <div className="chart-empty">{series.loading || options.loading ? 'Cargando serie histórica…' : 'No hay observaciones numéricas para esta selección.'}</div>}
+          </div>
+        </>
+      ) : <div className="notice">Este conjunto es un diccionario de códigos y no contiene series temporales.</div>}
+
+      <div className="table-head">
+        <strong><Table2 size={14} /> Observaciones</strong>
+        <span>{table.loading ? 'Consultando…' : `${rows.length} filas en esta página${total !== null ? ` · ${fmt(total)} en total` : ''}`}</span>
+        <label>Ordenar por
+          <select value={sort} onChange={e => { setSort(e.target.value); setPage(0); }}>
+            <option value="">Más recientes</option>
+            {ds.fields.filter(f => f !== 'observaciones').flatMap(f => [<option key={`${f}a`} value={`${f}.asc`}>{f} ↑</option>, <option key={`${f}d`} value={`${f}.desc`}>{f} ↓</option>])}
+          </select>
+        </label>
+      </div>
+      <div className="filters">
+        {textFields.length > 0 && (
+          <>
+            <label className="searchbox"><Search size={15} /><input value={search} onChange={e => { setSearch(e.target.value); setPage(0); }} placeholder="Buscar texto en una columna…" /></label>
+            <select aria-label="Campo de búsqueda" value={effectiveSearchField} onChange={e => { setSearchField(e.target.value); setPage(0); }}>{textFields.map(f => <option key={f} value={f}>{label(f)}</option>)}</select>
+          </>
+        )}
+        {yearColumn && (
+          <>
+            <input className="year-input" aria-label="Año desde" inputMode="numeric" value={yearFrom} onChange={e => { setYearFrom(e.target.value.replace(/\D/g, '').slice(0, 4)); setPage(0); }} placeholder="Año desde" />
+            <input className="year-input" aria-label="Año hasta" inputMode="numeric" value={yearTo} onChange={e => { setYearTo(e.target.value.replace(/\D/g, '').slice(0, 4)); setPage(0); }} placeholder="Año hasta" />
+          </>
+        )}
+        {ds.dims.length > 0 && <label className="check"><input type="checkbox" checked={onlySeries} onChange={e => { setOnlySeries(e.target.checked); setPage(0); }} /> Solo la serie elegida</label>}
+      </div>
+
+      <div className="table-wrap">
+        <table>
+          <thead><tr>{ds.fields.map(c => <th key={c}>{label(c)}</th>)}</tr></thead>
+          <tbody>
+            {rows.map((r, i) => (
+              <tr key={i}>
+                {ds.fields.map(c => {
+                  const note = c === 'observaciones' ? conventionalSigns[String(r[c] ?? '').trim()] : undefined;
+                  const value = r[c] === null || r[c] === undefined ? '—'
+                    : c === ds.dateField ? periodLabel(r[c])
+                    : ds.numeric.includes(c) && !['anio', 'Anio', 'fecha', 'mes', 'Mes', 'edad'].includes(c) ? fmt(r[c])
+                    : String(r[c]);
+                  return <td key={c} title={note}>{value}{note && <span className="sign-note">ⓘ</span>}</td>;
+                })}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        {!table.loading && !rows.length && !table.error && <div className="chart-empty">No se encontraron registros con estos filtros.</div>}
+      </div>
+      <div className="pagination">
+        <span>Mostrando {rows.length ? fmt(page * limit + 1) : 0}–{fmt(page * limit + rows.length)}{total !== null ? ` de ${fmt(total)}` : ''}</span>
+        <div>
+          <select aria-label="Filas por página" value={limit} onChange={e => { setLimit(Number(e.target.value)); setPage(0); }}>{[50, 100, 250, 1000].map(n => <option key={n} value={n}>{n} por página</option>)}</select>
+          <button disabled={page === 0 || table.loading} onClick={() => setPage(p => p - 1)}><ChevronLeft size={14} /> Anterior</button>
+          <button disabled={table.loading || rows.length < limit || (total !== null && (page + 1) * limit >= total)} onClick={() => setPage(p => p + 1)}>Siguiente <ChevronRight size={14} /></button>
+        </div>
+      </div>
+    </div>
+  );
+}
