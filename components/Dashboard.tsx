@@ -4,6 +4,7 @@ import { BarChart3, Database, ExternalLink, FlaskConical, GitCompareArrows, Info
 import { categories, conventionalSigns, datasets } from '@/lib/catalog';
 import MetricCard, { cards } from './MetricCard';
 import Explorer from './Explorer';
+import TradeBreakdown, { TRADE_VIEWS } from './TradeBreakdown';
 import Compare from './Compare';
 import Lab from './Lab';
 import ThemeSwitch from './ThemeSwitch';
@@ -38,7 +39,10 @@ export default function Dashboard() {
   });
 
   const ds = datasets.find(d => d.id === selected) ?? datasets[0];
-  const visible = category === 'Todas' ? datasets : datasets.filter(d => d.category === category);
+  const trade = TRADE_VIEWS.find(v => v.id === selected);
+  // Las vistas por rubro y país se listan junto a los conjuntos de comercio exterior.
+  const list: { id: string; title: string; category: string }[] = datasets.flatMap(d => [d, ...TRADE_VIEWS.filter(v => v.base === d.id)]);
+  const visible = category === 'Todas' ? list : list.filter(d => d.category === category);
   const nav = (id: View, icon: React.ReactNode, text: string) => (
     <button className={view === id ? 'nav-item active' : 'nav-item'} onClick={() => setView(id)} aria-label={text}>{icon} {text}</button>
   );
@@ -104,7 +108,7 @@ export default function Dashboard() {
                 {categories.map(c => (
                   <button key={c} className={category === c ? 'tab active' : 'tab'} onClick={() => {
                     setCategory(c);
-                    if (c !== 'Todas' && ds.category !== c) setSelected(datasets.find(d => d.category === c)!.id);
+                    if (c !== 'Todas' && (trade?.category ?? ds.category) !== c) setSelected(datasets.find(d => d.category === c)!.id);
                   }}>{c}</button>
                 ))}
               </div>
@@ -118,7 +122,7 @@ export default function Dashboard() {
                   ))}
                 </div>
                 {/* `key` reinicia filtros al cambiar de conjunto. */}
-                <Explorer key={ds.id} ds={ds} version={version} />
+                {trade ? <TradeBreakdown key={trade.id} view={trade} version={version} /> : <Explorer key={ds.id} ds={ds} version={version} />}
               </div>
             </>
           )}
@@ -129,7 +133,7 @@ export default function Dashboard() {
           <p>Los valores se presentan en la unidad publicada por el INDEC. Las variaciones calculadas por el tablero son operaciones propias y pueden diferir de los informes técnicos por redondeos o metodología.</p>
           <div className="sign-grid">{Object.entries(conventionalSigns).map(([sign, text]) => <span key={sign}><b>{sign}</b> {text}</span>)}</div>
         </section>
-        <footer>Fuente: elaboración propia con base en datos del <a href="https://api.indec.gob.ar/" target="_blank" rel="noreferrer">Catálogo API-INDEC</a>. Licencia indicada por INDEC: Creative Commons CC BY-SA 4.0. <span>Series AR · EconSur · Versión 5.0</span></footer>
+        <footer>Fuente: elaboración propia con base en datos del <a href="https://api.indec.gob.ar/" target="_blank" rel="noreferrer">Catálogo API-INDEC</a>. Licencia indicada por INDEC: Creative Commons CC BY-SA 4.0. <span>Series AR · EconSur · Versión 6.0</span></footer>
       </section>
     </main>
   );

@@ -1,6 +1,6 @@
 {
   "name": "series-ar-observatorio-indec",
-  "version": "5.0.0",
+  "version": "6.0.0",
   "private": true,
   "engines": { "node": "22.x" },
   "scripts": { "dev": "next dev", "build": "next build", "start": "next start", "typecheck": "tsc --noEmit", "verificar-api": "node --env-file=.env.local scripts/verificar-api.mjs" },

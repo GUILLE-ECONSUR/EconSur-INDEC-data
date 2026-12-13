@@ -28,13 +28,10 @@ async function withDpi(blob: Blob, dpi: number) {
   return new Blob([data.subarray(0, 33), chunk, data.subarray(33)], { type: 'image/png' });
 }
 
-export async function exportPng(name: string, format: keyof typeof FORMATS, options: Pick<DrawOptions, 'labels' | 'model' | 'connect'>) {
-  const { width, height, font } = FORMATS[format];
-  await Promise.all([`400 ${font}px "DM Sans"`, `600 ${font}px "DM Sans"`].map(f => document.fonts.load(f))).catch(() => {});
-  const canvas = document.createElement('canvas');
-  canvas.width = width;
-  canvas.height = height;
-  drawChart(canvas.getContext('2d')!, { ...options, width, height, font, palette: EXPORT_PALETTE });
+export const loadFonts = (font: number) =>
+  Promise.all([`400 ${font}px "DM Sans"`, `600 ${font}px "DM Sans"`].map(f => document.fonts.load(f))).catch(() => {});
+
+export async function savePng(name: string, canvas: HTMLCanvasElement) {
   const blob = await new Promise<Blob | null>(resolve => canvas.toBlob(resolve, 'image/png'));
   if (!blob) throw new Error('El navegador no pudo generar la imagen.');
   const url = URL.createObjectURL(await withDpi(blob, 300));
@@ -43,4 +40,14 @@ export async function exportPng(name: string, format: keyof typeof FORMATS, opti
   a.download = `${name}.png`;
   a.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+export async function exportPng(name: string, format: keyof typeof FORMATS, options: Pick<DrawOptions, 'labels' | 'model' | 'connect'>) {
+  const { width, height, font } = FORMATS[format];
+  await loadFonts(font);
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  drawChart(canvas.getContext('2d')!, { ...options, width, height, font, palette: EXPORT_PALETTE });
+  await savePng(name, canvas);
 }

@@ -40,7 +40,9 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ data
   const out = new URLSearchParams();
 
   for (const [key, value] of incoming.entries()) {
-    if (value.length > MAX_PARAM_LENGTH * (key === 'order' || key === 'select' ? 4 : 1)) return fail(400, 'Parámetro demasiado largo.');
+    // Las listas `in.(…)` (varios países) pueden ser largas.
+    const factor = key === 'order' || key === 'select' ? 4 : value.startsWith('in.(') ? 8 : 1;
+    if (value.length > MAX_PARAM_LENGTH * factor) return fail(400, 'Parámetro demasiado largo.');
     if (key === 'select') {
       if (!value.split(',').every(c => validSelect(c, ds))) return fail(400, 'La selección contiene columnas no habilitadas.');
       out.set(key, value);

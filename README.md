@@ -2,6 +2,14 @@
 
 Tablero web (Next.js 16, TypeScript, Recharts) sobre los **19 servicios** de la [API-INDEC](https://api.indec.gob.ar/datasets).
 
+## Versión 6: gráficos de barras horizontales
+
+- **Comercio exterior**: "Exportaciones por rubro, subrubro y país" e "Importaciones por rubro, subrubro y país" (en importaciones INDEC publica uso económico y gran categoría económica). Período: último mes, últimos 12 meses o acumulado del año.
+- **EMAE · Nivel general**: variación acumulada o aporte de cada sector. El aporte es un cálculo propio: ponderación 2004 del sector × cambio de su índice ÷ índice general del período base; el resto corresponde a impuestos netos de subsidios y ajustes. Las ponderaciones están en `lib/breakdown.ts`.
+- **IPI manufacturero y minero**: variación de cada componente en el período elegido.
+
+Todos se exportan como PNG a 300 ppp (con alto según la cantidad de barras) y CSV.
+
 ## Publicar en Vercel
 
 1. Registrate en <https://api.indec.gob.ar>, verificá el correo y generá el token en **Gestionar la cuenta**. Se muestra una sola vez; vence a los 180 días. Generar otro anula el anterior.

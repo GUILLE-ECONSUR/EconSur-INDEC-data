@@ -1,0 +1,85 @@
+'use client';
+import { useEffect, useRef, useState } from 'react';
+import { Download, ImageDown } from 'lucide-react';
+import { layoutBars, type Bar, type BarOptions } from '@/lib/draw-bars';
+import { EXPORT_PALETTE, type Palette } from '@/lib/draw';
+import { FORMATS, loadFonts, savePng } from '@/lib/png';
+import { downloadCsv } from '@/lib/export';
+
+type Props = Pick<BarOptions, 'bars' | 'caption' | 'decimals' | 'signed' | 'suffix'> & {
+  /** Nombre del archivo exportado. */
+  name: string;
+};
+
+function readPalette(element: Element): Palette {
+  const css = getComputedStyle(element);
+  const get = (name: string) => css.getPropertyValue(name).trim();
+  return { bg: get('--surface'), text: get('--chart-text'), axis: get('--chart-axis'), grid: get('--chart-grid') };
+}
+
+export default function BarChart({ name, ...data }: Props) {
+  const [width, setWidth] = useState(0);
+  const [theme, setTheme] = useState('');
+  const [message, setMessage] = useState('');
+  const box = useRef<HTMLDivElement>(null);
+  const canvas = useRef<HTMLCanvasElement>(null);
+
+  useEffect(() => {
+    const resize = new ResizeObserver(([entry]) => setWidth(Math.floor(entry.contentRect.width)));
+    resize.observe(box.current!);
+    const observer = new MutationObserver(() => setTheme(document.documentElement.dataset.theme ?? ''));
+    observer.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+    document.fonts?.ready.then(() => setTheme(t => `${t} `));
+    return () => { resize.disconnect(); observer.disconnect(); };
+  }, []);
+
+  useEffect(() => {
+    const element = canvas.current;
+    if (!element || !width) return;
+    const ratio = window.devicePixelRatio || 1;
+    const options = { ...data, width, font: width < 520 ? 10 : 12, palette: readPalette(element) };
+    const { height } = layoutBars(element.getContext('2d')!, options);
+    element.width = width * ratio;
+    element.height = height * ratio;
+    element.style.height = `${height}px`;
+    // Cambiar el tamaño del canvas reinicia el contexto.
+    const ctx = element.getContext('2d')!;
+    ctx.scale(ratio, ratio);
+    layoutBars(ctx, options).draw();
+  });
+
+  // El alto del PNG se ajusta a la cantidad de barras, para que ninguna quede comprimida.
+  const save = async (format: keyof typeof FORMATS) => {
+    setMessage('');
+    try {
+      const { width: w, font } = FORMATS[format];
+      await loadFonts(font);
+      const target = document.createElement('canvas');
+      const options = { ...data, width: w, font, palette: EXPORT_PALETTE };
+      target.width = w;
+      target.height = layoutBars(target.getContext('2d')!, options).height;
+      layoutBars(target.getContext('2d')!, options).draw();
+      await savePng(name, target);
+    } catch (e) {
+      setMessage(e instanceof Error ? e.message : 'No se pudo exportar.');
+    }
+  };
+
+  return (
+    <div className="chart">
+      <div className="chart-toolbar">
+        <span className="updated">{data.bars.length} barras</span>
+        <div className="export-actions">
+          {(Object.keys(FORMATS) as (keyof typeof FORMATS)[]).map(f => (
+            <button key={f} className="download" onClick={() => save(f)}><ImageDown size={14} /> {FORMATS[f].label}</button>
+          ))}
+          <button className="download" onClick={() => downloadCsv(name, ['categoria', 'valor', 'detalle'], data.bars.map(b => ({ categoria: b.label, valor: b.value, detalle: data.caption })))}><Download size={14} /> CSV</button>
+        </div>
+      </div>
+      {message && <div className="notice error">{message}</div>}
+      <div className="chart-box" ref={box}>
+        <canvas ref={canvas} role="img" aria-label={`Barras horizontales. ${data.caption}. ${data.bars.map(b => `${b.label}: ${b.value.toFixed(data.decimals ?? 1)}`).join('; ')}`} style={{ width: '100%' }} />
+      </div>
+    </div>
+  );
+}
