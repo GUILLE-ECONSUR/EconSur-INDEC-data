@@ -83,7 +83,7 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ data
         'Content-Type': 'application/json; charset=utf-8',
         'Content-Range': upstream.headers.get('content-range') || '',
         // Caché compartida de 1 hora: protege la cuota del token.
-        'Cache-Control': 'public, max-age=0, s-maxage=3600, stale-while-revalidate=86400'
+        'Cache-Control': 'public, max-age=0, s-maxage=3600, stale-while-revalidate=3600'
       }
     });
   } catch (error) {

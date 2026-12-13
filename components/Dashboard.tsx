@@ -1,14 +1,16 @@
 'use client';
-import { useState } from 'react';
-import { BarChart3, Database, ExternalLink, GitCompareArrows, Info, RefreshCw } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { BarChart3, Database, ExternalLink, FlaskConical, GitCompareArrows, Info, PanelLeftClose, PanelLeftOpen, RefreshCw } from 'lucide-react';
 import { categories, conventionalSigns, datasets } from '@/lib/catalog';
 import MetricCard, { cards } from './MetricCard';
 import Explorer from './Explorer';
 import Compare from './Compare';
+import Lab from './Lab';
 
-type View = 'series' | 'compare' | 'dictionary';
+type View = 'series' | 'compare' | 'dictionary' | 'lab';
 
 const HEADINGS: Record<View, [string, string]> = {
+  lab: ['Laboratorio de análisis', 'Deflactá, calculá variaciones, construí índices y compará series en dos ejes.'],
   series: ['Explorador de datos', 'Elegí una serie, analizala y descargá las observaciones originales del INDEC.'],
   compare: ['Comparador de series', 'Comparación temporal con base 100 en un período común.'],
   dictionary: ['Catálogo de indicadores', 'Los servicios de la API-INDEC integrados, con sus columnas.']
@@ -20,6 +22,20 @@ export default function Dashboard() {
   const [selected, setSelected] = useState('ipc');
   const [version, setVersion] = useState(0);
 
+  const [hidden, setHidden] = useState(false);
+
+  useEffect(() => {
+    try { setHidden(localStorage.getItem('series-ar:menu') === 'oculto'); } catch {}
+    // Con la pestaña abierta, vuelve a consultar INDEC cada hora.
+    const timer = setInterval(() => setVersion(v => v + 1), 60 * 60 * 1000);
+    return () => clearInterval(timer);
+  }, []);
+
+  const toggleMenu = () => setHidden(h => {
+    try { localStorage.setItem('series-ar:menu', h ? 'visible' : 'oculto'); } catch {}
+    return !h;
+  });
+
   const ds = datasets.find(d => d.id === selected) ?? datasets[0];
   const visible = category === 'Todas' ? datasets : datasets.filter(d => d.category === category);
   const nav = (id: View, icon: React.ReactNode, text: string) => (
@@ -27,27 +43,34 @@ export default function Dashboard() {
   );
 
   return (
-    <main className="shell">
+    <main className={hidden ? 'shell menu-hidden' : 'shell'}>
       <aside className="sidebar">
         <div className="brand"><div className="brand-mark">S<span>AR</span></div><div><strong>Series AR</strong><small>Observatorio económico</small></div></div>
         <div className="side-label">PLATAFORMA</div>
         {nav('series', <BarChart3 size={17} />, 'Panel de indicadores')}
         {nav('dictionary', <Database size={17} />, 'Catálogo estadístico')}
         {nav('compare', <GitCompareArrows size={17} />, 'Comparador')}
+        {nav('lab', <FlaskConical size={17} />, 'Laboratorio')}
+        <button className="nav-item" onClick={toggleMenu} aria-label="Ocultar menú"><PanelLeftClose size={17} /> Ocultar menú</button>
         <div className="side-foot"><span className="live-dot" /> Fuente oficial <small>INDEC · API REST</small></div>
       </aside>
 
       <section className="main">
         <header className="topbar">
-          <div><div className="eyebrow">ARGENTINA · DATOS ABIERTOS</div><h1>Observatorio económico</h1><p>Indicadores oficiales para analizar la economía y la sociedad argentinas.</p></div>
+          {hidden && <button className="refresh menu-open" onClick={toggleMenu}><PanelLeftOpen size={14} /> Menú</button>}
+          <div className="topbar-title"><div className="eyebrow">ECONSUR · ARGENTINA · DATOS ABIERTOS</div><h1>Observatorio económico</h1><p>Indicadores oficiales para analizar la economía y la sociedad argentinas.</p></div>
           <a className="source-link" href="https://api.indec.gob.ar/datasets" target="_blank" rel="noreferrer">Catálogo API-INDEC <ExternalLink size={14} /></a>
         </header>
 
-        <div className="section-head">
-          <div><h2>Últimos datos publicados</h2><p>Indicadores destacados · último período disponible de cada serie.</p></div>
-          <button className="refresh" onClick={() => setVersion(v => v + 1)}><RefreshCw size={14} /> Actualizar</button>
-        </div>
-        <div className="metrics-grid">{cards.map(card => <MetricCard key={card.dataset} card={card} version={version} />)}</div>
+        {view === 'series' && (
+          <>
+            <div className="section-head">
+              <div><h2>Últimos datos publicados</h2><p>Último período disponible · variaciones calculadas sobre las series de INDEC.</p></div>
+              <button className="refresh" onClick={() => setVersion(v => v + 1)}><RefreshCw size={14} /> Actualizar</button>
+            </div>
+            <div className="metrics-grid">{cards.map(card => <MetricCard key={card.dataset} card={card} version={version} />)}</div>
+          </>
+        )}
 
         <section className="explorer">
           <div className="section-head explorer-heading">
@@ -71,6 +94,7 @@ export default function Dashboard() {
           )}
 
           {view === 'compare' && <Compare version={version} />}
+          {view === 'lab' && <Lab version={version} />}
 
           {view === 'series' && (
             <>
@@ -103,7 +127,7 @@ export default function Dashboard() {
           <p>Los valores se presentan en la unidad publicada por el INDEC. Las variaciones calculadas por el tablero son operaciones propias y pueden diferir de los informes técnicos por redondeos o metodología.</p>
           <div className="sign-grid">{Object.entries(conventionalSigns).map(([sign, text]) => <span key={sign}><b>{sign}</b> {text}</span>)}</div>
         </section>
-        <footer>Fuente: elaboración propia con base en datos del <a href="https://api.indec.gob.ar/" target="_blank" rel="noreferrer">Catálogo API-INDEC</a>. Licencia indicada por INDEC: Creative Commons CC BY-SA 4.0. <span>Series AR · Versión 3.0</span></footer>
+        <footer>Fuente: elaboración propia con base en datos del <a href="https://api.indec.gob.ar/" target="_blank" rel="noreferrer">Catálogo API-INDEC</a>. Licencia indicada por INDEC: Creative Commons CC BY-SA 4.0. <span>Series AR · EconSur · Versión 4.0</span></footer>
       </section>
     </main>
   );

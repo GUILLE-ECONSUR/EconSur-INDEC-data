@@ -14,3 +14,31 @@
 .series-notes{margin:8px 0;padding-left:16px;font-size:10px;line-height:1.6;color:#68778a}
 .nav-item{cursor:pointer}.dataset-list{max-height:900px;overflow:auto}
 @media(max-width:760px){.metrics-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.nav-item.active{font-size:0}.dim{flex:1;max-width:none}}
+/* v4: tarjetas compactas, menú ocultable y laboratorio */
+.metrics-grid{grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin-bottom:22px}
+.metric-card{min-height:0;padding:10px 12px}
+.metric-card .metric-top{min-height:0;align-items:baseline}
+.metric-top small{color:#97a1af;font-weight:500;white-space:nowrap}
+.metric-card .metric-value{font-size:20px;margin:4px 0 5px}
+.metric-changes{margin:0;display:flex;flex-direction:column;gap:2px;font-size:10px}
+.metric-changes div{display:flex;justify-content:space-between;gap:6px}
+.metric-changes dt{color:#8793a3}
+.metric-changes dd{margin:0;color:#27384d;font-weight:600;white-space:nowrap}
+.metric-error{font-size:10px;color:#9d493c}
+.topbar{margin-bottom:22px;gap:14px}.topbar-title{flex:1}
+.menu-hidden .sidebar{display:none}
+.menu-hidden .main{width:100%;max-width:none}
+.lab{display:flex;flex-direction:column;gap:14px;min-width:0}
+.lab-block{border:1px solid #edf0f4;border-radius:9px;padding:14px;min-width:0}
+.lab-block h3{font:700 12px Manrope;margin:0 0 10px;display:flex;align-items:center;gap:6px}
+.lab-block .filters{align-items:flex-end;margin:10px 0 0}
+.lab-block .dim select{height:34px;border:1px solid #e4e9ef;border-radius:7px;background:#fff;padding:0 9px;font:10px 'DM Sans';color:#526176}
+.lab-table td{white-space:normal}.lab-table small{display:block;color:#9aa5b3;margin-top:3px;max-width:340px}
+.lab-table select{height:28px;border:1px solid #e4e9ef;border-radius:6px;background:#fff;font:10px 'DM Sans'}
+.swatch{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:6px}
+.primary{display:inline-flex;align-items:center;gap:6px;height:34px;border:0;border-radius:7px;background:#2676d2;color:#fff;padding:0 13px;font:600 11px 'DM Sans';cursor:pointer}
+.primary:disabled{opacity:.45;cursor:not-allowed}
+.icon-button{border:0;background:transparent;cursor:pointer;color:#8793a3}
+.presets{display:flex;gap:7px;flex-wrap:wrap;align-items:center;font-size:10px;color:#748195}
+@media(max-width:1100px){.metrics-grid{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(max-width:760px){.metrics-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.menu-hidden .main{width:100%}.menu-open{font-size:0}}

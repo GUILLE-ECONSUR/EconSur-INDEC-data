@@ -4,7 +4,7 @@ Tablero web (Next.js 16, TypeScript, Recharts) sobre los **19 servicios** de la 
 
 ## Publicar en Vercel
 
-1. Registrate en <https://api.indec.gob.ar>, verificá el correo y generá el token en **Gestionar la cuenta**. Se muestra una sola vez; según las preguntas frecuentes de INDEC vence a los 12 meses. Generar otro anula el anterior.
+1. Registrate en <https://api.indec.gob.ar>, verificá el correo y generá el token en **Gestionar la cuenta**. Se muestra una sola vez; vence a los 180 días. Generar otro anula el anterior.
 2. Probá la conexión en tu computadora (Node 22.18 o superior):
    ```bash
    npm ci
@@ -29,6 +29,18 @@ Tablero web (Next.js 16, TypeScript, Recharts) sobre los **19 servicios** de la 
 | Construcción | `icc_precios_construccion`, `redeterminacion_precios_contratos_obras_publicas` |
 | Comercio exterior | `comercio_exterior_exportacion_bienes`, `comercio_exterior_importacion_bienes`, `comercio_exterior_nomenclaturas` |
 | Población | `proyecciones_poblacion_nacional_2022_2040`, `proyecciones_poblacion_jurisdiccion_2022_2040`, `estimaciones_poblacion_departamento_2022_2035` |
+
+## Laboratorio de análisis
+
+- **Series:** hasta 6, de cualquier conjunto, con sus filtros.
+- **Transformaciones:** deflactar por IPC (solo series en pesos o índices de precios), promedio móvil, variación intermensual, interanual, acumulada contra diciembre, acumulado del año contra igual tramo anterior, índice con base elegible.
+- **Frecuencia:** original, trimestral o anual (promedio; suma en comercio exterior). Solo períodos completos.
+- **Gráfico:** dos ejes. La configuración se guarda en el navegador de cada usuario.
+- **Descargas:** resultados en CSV o Excel, detalle de fuentes y base completa de cada conjunto.
+
+Valor real = nominal × IPC(período base) / IPC(período). El IPC nacional comienza en diciembre de 2016.
+
+La desestacionalización propia con X-13 no está incluida. Las series desestacionalizadas de EMAE e IPI son las que publica INDEC.
 
 ## Cómo funciona
 
