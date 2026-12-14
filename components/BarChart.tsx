@@ -73,12 +73,15 @@ export default function BarChart({ name, ...data }: Props) {
           {(Object.keys(FORMATS) as (keyof typeof FORMATS)[]).map(f => (
             <button key={f} className="download" onClick={() => save(f)}><ImageDown size={14} /> {FORMATS[f].label}</button>
           ))}
-          <button className="download" onClick={() => downloadCsv(name, ['categoria', 'valor', 'detalle'], data.bars.map(b => ({ categoria: b.label, valor: b.value, detalle: data.caption })))}><Download size={14} /> CSV</button>
+          <button className="download" onClick={() => {
+            const fields = ['categoria', 'valor', ...(data.bars.some(b => b.note) ? ['variacion_pct'] : []), 'detalle'];
+            downloadCsv(name, fields, data.bars.map(b => ({ categoria: b.label, valor: b.value, variacion_pct: b.change ?? '', detalle: data.caption })));
+          }}><Download size={14} /> CSV</button>
         </div>
       </div>
       {message && <div className="notice error">{message}</div>}
       <div className="chart-box" ref={box}>
-        <canvas ref={canvas} role="img" aria-label={`Barras horizontales. ${data.caption}. ${data.bars.map(b => `${b.label}: ${b.value.toFixed(data.decimals ?? 1)}`).join('; ')}`} style={{ width: '100%' }} />
+        <canvas ref={canvas} role="img" aria-label={`Barras horizontales. ${data.caption}. ${data.bars.map(b => `${b.label}: ${b.value.toFixed(data.decimals ?? 1)}${b.note ? ` (${b.note})` : ''}`).join('; ')}`} style={{ width: '100%' }} />
       </div>
     </div>
   );

@@ -2,7 +2,13 @@
 import { niceScale } from './chart';
 import { SOURCE, type Palette } from './draw';
 
-export type Bar = { label: string; value: number; kind?: 'total' | 'rest' };
+export type Bar = {
+  label: string; value: number; kind?: 'total' | 'rest';
+  /** Texto que acompaña al valor, p. ej. la variación contra el período anterior. */
+  note?: string;
+  /** Esa variación, para la descarga en CSV. */
+  change?: number | null;
+};
 export type BarOptions = {
   width: number; font: number; palette: Palette; bars: Bar[];
   /** Unidad, período y filtros; se escribe bajo el eje de valores. */
@@ -46,8 +52,12 @@ export function layoutBars(ctx: CanvasRenderingContext2D, o: BarOptions) {
   const unit = font / 11;
   const setFont = (weight = 400, size = font) => { ctx.font = `${weight} ${size}px "DM Sans", Arial, sans-serif`; };
   const margin = font;
-  setFont(600);
-  const valueWidth = Math.max(0, ...bars.map(b => ctx.measureText(formatBar(b.value, o)).width)) + font * 0.7;
+  const valueWidth = Math.max(0, ...bars.map(b => {
+    setFont(600);
+    const value = ctx.measureText(formatBar(b.value, o)).width;
+    setFont();
+    return value + (b.note ? ctx.measureText(b.note).width + font * 0.6 : 0);
+  })) + font * 0.7;
   setFont();
   const labelWidth = Math.min(width * 0.42, Math.max(0, ...bars.map(b => ctx.measureText(b.label).width)) + font * 0.2);
   const rows = bars.map(b => { setFont(b.kind === 'total' ? 600 : 400); return wrap(ctx, b.label, labelWidth, 3); });
@@ -110,7 +120,15 @@ export function layoutBars(ctx: CanvasRenderingContext2D, o: BarOptions) {
       rows[i].forEach((text, k) => ctx.fillText(text, left - font * 0.7, middle + (k - (rows[i].length - 1) / 2) * font * 1.15));
       setFont(600);
       ctx.textAlign = b.value < 0 ? 'right' : 'left';
-      ctx.fillText(formatBar(b.value, o), z + (b.value < 0 ? -1 : 1) * font * 0.35, middle);
+      const value = formatBar(b.value, o);
+      const at = z + (b.value < 0 ? -1 : 1) * font * 0.35;
+      ctx.fillText(value, at, middle);
+      // La nota acompaña a barras positivas (los montos de comercio nunca son negativos).
+      if (b.note && b.value >= 0) {
+        const offset = ctx.measureText(value).width + font * 0.6;
+        setFont();
+        ctx.fillText(b.note, at + offset, middle);
+      }
       y += h;
     });
 

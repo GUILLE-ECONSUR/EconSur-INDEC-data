@@ -2,6 +2,7 @@
 import { datasets, type Dataset } from './catalog';
 import { byId, isRate, loadOptions, loadSeries, optionLabel, resolveSelection, type Preferences, type Selection } from './series';
 import * as S from './stats';
+import { X13_DEFAULTS, type X13Config, type X13Response } from './x13-config';
 
 export type Calc = 'level' | 'mom' | 'yoy' | 'ytd' | 'cumulative' | 'index';
 export type Spec = {
@@ -15,8 +16,10 @@ export type Spec = {
   axis: 'left' | 'right';
   /** Pide la serie desestacionalizada que publica INDEC. */
   adjusted?: boolean;
+  /** Desestacionalización propia con X-13: serie ajustada o tendencia-ciclo. */
+  x13?: 'sa' | 'tc';
 };
-export type Settings = { base: string; frequency: 0 | 4 | 1; cpiRegion: string; rebase?: boolean };
+export type Settings = { base: string; frequency: 0 | 4 | 1; cpiRegion: string; rebase?: boolean; x13?: X13Config };
 
 /** Series en pesos o índices de precios: tiene sentido dividirlas por el IPC. */
 const DEFLATABLE = ['salarios', 'canastas', 'crianza', 'icc', 'redeterminacion', 'sipm', 'ipc'];
@@ -60,11 +63,40 @@ export const calcLabel = (calc: Calc, freq: S.Frequency, rate: boolean) => {
   }[calc];
 };
 
+/** Serie a precios constantes, si se pidió deflactar; si no, la original. */
+export function deflated(loaded: Loaded, settings: Settings, cpi: S.TimeSeries | undefined) {
+  const { spec, ds, rate, raw } = loaded;
+  if (!(spec.deflate && canDeflate(ds) && !rate && cpi)) return { series: raw, base: undefined };
+  const base = monthKey(settings.base) ?? S.sortedKeys(cpi).at(-1)!;
+  return { series: S.deflate(raw, cpi, base), base };
+}
+
+export type X13Outcome = { sa: S.TimeSeries; tc: S.TimeSeries; model: string; transform: string } | { error: string };
+
+/** Envía la serie (ya deflactada si corresponde) al servidor para correr X-13. */
+export async function loadX13(loaded: Loaded, settings: Settings, cpi: S.TimeSeries | undefined, signal?: AbortSignal): Promise<X13Outcome> {
+  const { series } = deflated(loaded, settings, cpi);
+  if (series.freq !== 12 && series.freq !== 4) return { error: 'X-13 solo admite series mensuales o trimestrales.' };
+  const keys = S.sortedKeys(series);
+  if (!keys.length) return { error: 'La serie no tiene datos.' };
+  if (keys[keys.length - 1] - keys[0] + 1 !== keys.length) return { error: 'La serie tiene períodos faltantes y X-13 no lo admite.' };
+  const used = keys.slice(-780);
+  const response = await fetch('/api/x13', {
+    method: 'POST', signal, headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ freq: series.freq, start: used[0], values: used.map(t => series.values.get(t)), config: settings.x13 ?? X13_DEFAULTS })
+  });
+  const payload = await response.json().catch(() => null);
+  if (!response.ok || !payload) return { error: payload?.error || `Error HTTP ${response.status} al desestacionalizar.` };
+  const result = payload as X13Response;
+  const toSeries = (values: number[]): S.TimeSeries => ({ freq: series.freq, values: new Map(used.map((t, i) => [t, values[i]])) });
+  return { sa: toSeries(result.sa), tc: toSeries(result.tc), model: result.model, transform: result.transform };
+}
+
 export type Result = { loaded: Loaded; series: S.TimeSeries; label: string; unit: string; warning: string };
 
 /** `indexFrom`: mes usado como base cuando el usuario deja la base en automático. */
 
-export function transform(loaded: Loaded, settings: Settings, cpi: S.TimeSeries | undefined, indexFrom?: number): Result {
+export function transform(loaded: Loaded, settings: Settings, cpi: S.TimeSeries | undefined, indexFrom?: number, x13?: X13Outcome): Result {
   const { spec, ds, rate } = loaded;
   const measure = ds.measures.find(m => m.field === spec.measure) ?? ds.measures[0];
   let s = loaded.raw;
@@ -73,11 +105,18 @@ export function transform(loaded: Loaded, settings: Settings, cpi: S.TimeSeries 
 
   const real = spec.deflate && canDeflate(ds) && !rate && !!cpi;
   if (real) {
-    const last = S.sortedKeys(cpi!).at(-1)!;
-    const base = monthKey(settings.base) ?? last;
-    s = S.deflate(s, cpi!, base);
-    notes.push(`real, a precios de ${S.formatPeriod(base, 12)}`);
+    const { series, base } = deflated(loaded, settings, cpi);
+    s = series;
+    notes.push(`real, a precios de ${S.formatPeriod(base!, 12)}`);
     if (!s.values.size) warning = 'No hay IPC para deflactar en el período base elegido.';
+  }
+  if (spec.x13 && x13) {
+    if ('error' in x13) warning = `${x13.error} Se muestra sin desestacionalizar.`;
+    else {
+      s = x13[spec.x13];
+      notes.push(`${spec.x13 === 'sa' ? 'desestacionalizada' : 'tendencia-ciclo'} con X-13 (cálculo propio; ${x13.transform}, modelo ${x13.model})`);
+      if (/desestacionalizad|tendencia/i.test(loaded.detail)) warning = 'La serie elegida ya viene ajustada por INDEC: aplicar X-13 encima no es recomendable. Elegí la serie original.';
+    }
   }
   if (settings.frequency && settings.frequency < s.freq) {
     if (rate && spec.dataset !== 'pobreza' && spec.dataset !== 'mercado-trabajo') warning = 'Promediar tasas de variación no equivale a la variación del período.';

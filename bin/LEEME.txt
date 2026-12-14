@@ -1,0 +1,4 @@
+x13ashtml: X-13ARIMA-SEATS 1.1 (compilación 57) para Linux x86-64, del U.S. Census Bureau.
+Descargado de https://github.com/x13org/x13prebuilt (v1.1.57/linux/64), sin modificaciones.
+SHA-256: c4496c94985984ae9acdcf7fa164197a91fa52c2690b1e1a456312b96920f652
+Información oficial: https://www.census.gov/data/software/x13as.html

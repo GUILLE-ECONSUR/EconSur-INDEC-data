@@ -6,10 +6,11 @@ import { useAsync } from '@/lib/hooks';
 import { downloadCsv, downloadExcel, downloadFullDataset } from '@/lib/export';
 import { byId, fmt, loadOptions, type Row } from '@/lib/series';
 import * as S from '@/lib/stats';
-import { calcLabel, canDeflate, loadCpi, loadRaw, transform, type Calc, type Loaded, type Settings, type Spec } from '@/lib/analysis';
+import { calcLabel, canDeflate, loadCpi, loadRaw, loadX13, transform, type Calc, type Loaded, type Settings, type Spec } from '@/lib/analysis';
 import SeriesPicker from './SeriesPicker';
 import Chart from './Chart';
 import type { ChartStyle } from '@/lib/chart';
+import X13Settings from './X13Settings';
 
 // Orden fijo, validado para daltonismo. El color sigue a la serie, no a su posición.
 const COLORS = ['#257de0', '#f47230', '#00b894', '#f2a600', '#ee7fac', '#008a17'];
@@ -79,9 +80,18 @@ function Workbench({ state, setState, version }: { state: Saved; setState: (s: S
     return Array.from(new Set(options.rows.map(r => String(r.region)))).sort();
   });
 
-  const ready = !!loaded.data && (!needsCpi || !!cpi.data);
+  const base = !!loaded.data && (!needsCpi || !!cpi.data);
+  // X-13 corre en el servidor: solo se repite si cambia la serie, el deflactor o su configuración.
+  const usesX13 = specs.some(s => s.x13);
+  const x13Key = base && usesX13
+    ? `x13:${version}:${identity}:${specs.map(s => `${!!s.x13}${s.deflate}`)}:${needsCpi ? `${settings.cpiRegion}${settings.base}` : ''}:${JSON.stringify(settings.x13 ?? {})}`
+    : '';
+  const adjustedData = useAsync(x13Key, signal => Promise.all(loaded.data!.map((l, i) => (specs[i].x13
+    ? loadX13({ ...l, spec: specs[i] }, settings, cpi.data, signal).catch(e => ({ error: e instanceof Error ? e.message : 'No se pudo desestacionalizar.' }))
+    : undefined))));
+  const ready = base && (!usesX13 || !!adjustedData.data);
   const run = (indexFrom?: number) =>
-    loaded.data!.map((l: Loaded, i) => ({ ...transform({ ...l, spec: specs[i] }, settings, cpi.data, indexFrom), color: specs[i].color }));
+    loaded.data!.map((l: Loaded, i) => ({ ...transform({ ...l, spec: specs[i] }, settings, cpi.data, indexFrom, adjustedData.data?.[i]), color: specs[i].color }));
   // Base automática de los índices: el primer mes en que todas las series indexadas tienen dato.
   const starts = ready
     ? run().filter(r => (settings.rebase || r.loaded.spec.calc === 'index') && r.unit === 'base 100' && r.series.values.size).map(r => S.endMonth(S.sortedKeys(r.series)[0], r.series.freq))
@@ -146,7 +156,7 @@ function Workbench({ state, setState, version }: { state: Saved; setState: (s: S
             <h3>2. Transformaciones</h3>
             <div className="table-wrap">
               <table className="lab-table">
-                <thead><tr><th>Serie</th><th>Deflactar por IPC</th><th>Promedio móvil</th><th>Cálculo</th><th>Eje</th><th /></tr></thead>
+                <thead><tr><th>Serie</th><th>Deflactar por IPC</th><th>Desestacionalizar (X-13)</th><th>Promedio móvil</th><th>Cálculo</th><th>Eje</th><th /></tr></thead>
                 <tbody>
                   {specs.map((spec, i) => {
                     const ds = byId(spec.dataset);
@@ -160,6 +170,11 @@ function Workbench({ state, setState, version }: { state: Saved; setState: (s: S
                         <td><input type="checkbox" aria-label="Deflactar" disabled={!canDeflate(ds) || rate}
                           title={!canDeflate(ds) || rate ? 'Solo para series en pesos o índices de precios. No para dólares, tasas ni cantidades.' : ''}
                           checked={spec.deflate && canDeflate(ds) && !rate} onChange={e => patch(spec.key, { deflate: e.target.checked })} /></td>
+                        <td><select aria-label="Desestacionalizar" value={spec.x13 ?? ''} disabled={freq !== 12 && freq !== 4}
+                          title={freq !== 12 && freq !== 4 ? 'X-13 solo admite series mensuales o trimestrales.' : ''}
+                          onChange={e => patch(spec.key, { x13: (e.target.value || undefined) as Spec['x13'] })}>
+                          <option value="">No</option><option value="sa">Serie desestacionalizada</option><option value="tc">Tendencia-ciclo</option>
+                        </select></td>
                         <td><select aria-label="Promedio móvil" value={spec.average} onChange={e => patch(spec.key, { average: Number(e.target.value) })}>
                           {[0, 2, 3, 4, 6, 12, 24].map(n => <option key={n} value={n}>{n ? `${n} períodos` : 'No'}</option>)}
                         </select></td>
@@ -205,6 +220,7 @@ function Workbench({ state, setState, version }: { state: Saved; setState: (s: S
                 </select>
               </label>
             </div>
+            {usesX13 && <X13Settings config={settings.x13} onChange={x13 => set({ x13 })} />}
           </div>
 
           <div className="lab-block">
@@ -212,7 +228,7 @@ function Workbench({ state, setState, version }: { state: Saved; setState: (s: S
             {(loaded.error || cpi.error) && <div className="notice error">{loaded.error || cpi.error}</div>}
             {mixed.map(a => <div className="notice" key={a}>El eje {a === 'left' ? 'izquierdo' : 'derecho'} mezcla unidades. Pasá una serie al otro eje o usá “Base 100”.</div>)}
             {results.filter(r => r.warning).map(r => <div className="notice" key={r.loaded.spec.key}>{r.loaded.name}: {r.warning}</div>)}
-            {!chart.length ? <div className="chart-empty">{ready ? 'No hay datos para esta combinación.' : loaded.error || cpi.error ? '' : 'Consultando series…'}</div> : (
+            {!chart.length ? <div className="chart-empty">{ready ? 'No hay datos para esta combinación.' : loaded.error || cpi.error ? '' : base && usesX13 ? 'Desestacionalizando con X-13…' : 'Consultando series…'}</div> : (
               <Chart name="econsur-laboratorio" height={440} series={chartSeries} labels={months.map(label)} connect={!sameFrequency}
                 styles={styles} onStyle={(key, style) => patch(key, { style })} />
             )}

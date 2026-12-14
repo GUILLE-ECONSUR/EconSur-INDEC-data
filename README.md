@@ -2,6 +2,11 @@
 
 Tablero web (Next.js 16, TypeScript, Recharts) sobre los **19 servicios** de la [API-INDEC](https://api.indec.gob.ar/datasets).
 
+## Versión 7
+
+- **Laboratorio · X-13**: serie desestacionalizada o tendencia-ciclo calculada en el servidor (`app/api/x13`) con X-13ARIMA-SEATS (`bin/x13ashtml`, ver `bin/LEEME.txt`). Configuración por defecto: transformación y modelo automáticos, días hábiles de Argentina, atípicos AO/LS/TC, filtro 3x5 y Henderson 13. Si se deflacta, X-13 se aplica sobre la serie real. No requiere variables de entorno.
+- **Comercio exterior**: cada barra muestra la variación % contra el período anterior (mes, 12 meses previos o mismo acumulado del año anterior) y se puede ordenar por esa variación.
+
 ## Versión 6: gráficos de barras horizontales
 
 - **Comercio exterior**: "Exportaciones por rubro, subrubro y país" e "Importaciones por rubro, subrubro y país" (en importaciones INDEC publica uso económico y gran categoría económica). Período: último mes, últimos 12 meses o acumulado del año.
@@ -48,7 +53,7 @@ Todos se exportan como PNG a 300 ppp (con alto según la cantidad de barras) y C
 
 Valor real = nominal × IPC(período base) / IPC(período). El IPC nacional comienza en diciembre de 2016.
 
-La desestacionalización propia con X-13 no está incluida. Las series desestacionalizadas de EMAE e IPI son las que publica INDEC.
+Las series desestacionalizadas que publica INDEC (EMAE, IPI) siguen disponibles; X-13 del laboratorio es un cálculo propio y puede diferir de ellas.
 
 ## Gráficos
 

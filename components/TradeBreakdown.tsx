@@ -5,7 +5,7 @@ import BarChart from './BarChart';
 import * as B from '@/lib/breakdown';
 import { useAsync } from '@/lib/hooks';
 import { byId, fetchAll, fmt, loadOptions, query, toNumber } from '@/lib/series';
-import type { Bar } from '@/lib/draw-bars';
+import { formatBar, type Bar } from '@/lib/draw-bars';
 
 export const TRADE_VIEWS = [
   { id: 'exportaciones-detalle', base: 'exportaciones', category: 'Comercio exterior', title: 'Exportaciones por rubro, subrubro y país' },
@@ -31,6 +31,8 @@ export default function TradeBreakdown({ view, version }: { view: (typeof TRADE_
   const [countries, setCountries] = useState<string[]>([]);
   const [breakdown, setBreakdown] = useState('');
   const [top, setTop] = useState(15);
+  const [order, setOrder] = useState<'value' | 'change'>('value');
+  const [against, setAgainst] = useState<'previous' | 'year'>('previous');
   const [search, setSearch] = useState('');
 
   const names = useAsync(`options:${ds.id}:${version}`, signal => loadOptions(ds, signal));
@@ -43,11 +45,16 @@ export default function TradeBreakdown({ view, version }: { view: (typeof TRADE_
   const to = latest.data;
   const from = to === undefined ? undefined : period === 'month' ? to : period === 'year12' ? to - 11 : Math.floor(to / 12) * 12;
 
+  // Período contra el que se compara. El último mes admite además la comparación interanual.
+  const lag = period === 'month' && against === 'previous' ? 1 : 12;
+  const prevFrom = from === undefined ? undefined : from - lag;
+  const prevTo = to === undefined ? undefined : to - lag;
+
   /** Suma del valor agrupada por una columna; INDEC agrega en el servidor. */
-  const group = async (dim: string, filters: [string, string][], signal: AbortSignal): Promise<Group[]> => {
+  const group = async (dim: string, filters: [string, string][], signal: AbortSignal, start = from!, end = to!): Promise<Group[]> => {
     const p = new URLSearchParams({ select: `${dim},total:${c.value}.sum(),filas:count(),con_dato:${c.value}.count()`, order: dim });
-    p.append(ds.dateField, `gte.${B.periodOf(from!)}`);
-    p.append(ds.dateField, `lte.${B.periodOf(to!)}`);
+    p.append(ds.dateField, `gte.${B.periodOf(start)}`);
+    p.append(ds.dateField, `lte.${B.periodOf(end)}`);
     for (const [k, v] of filters) p.append(k, v);
     const { rows } = await fetchAll(ds.id, p, 3, signal);
     return rows.map(r => ({ code: String(r[dim] ?? ''), total: toNumber(r.total) ?? 0, suppressed: Number(r.filas) - Number(r.con_dato) }));
@@ -70,14 +77,32 @@ export default function TradeBreakdown({ view, version }: { view: (typeof TRADE_
   if (selected) filters.push(['pais_cod', selected]);
   const chart = useAsync(ready ? `${base}:c:${dim}:${JSON.stringify(filters)}` : '', s => group(dim, filters, s));
 
+  const before = useAsync(ready ? `${base}:prev:${lag}:${dim}:${JSON.stringify(filters)}` : '', s => group(dim, filters, s, prevFrom!, prevTo!));
+
   const sorted = (groups: Group[] | undefined, d: string) => [...(groups ?? [])].sort((a, b) => name(d, a.code).localeCompare(name(d, b.code), 'es'));
   const ranked = [...(chart.data ?? [])].filter(g => g.total > 0).sort((a, b) => b.total - a.total);
   const limited = top && ranked.length > top + 1 ? ranked.slice(0, top) : ranked;
   const sum = (list: Group[]) => list.reduce((n, g) => n + g.total, 0);
   const millions = (v: number) => v / 1e6;
-  const bars: Bar[] = limited.map(g => ({ label: name(dim, g.code), value: millions(g.total) }));
-  if (limited.length < ranked.length) bars.push({ label: `Resto (${ranked.length - limited.length})`, value: millions(sum(ranked.slice(limited.length))), kind: 'rest' });
+
+  const previous = new Map((before.data ?? []).map(g => [g.code, g.total]));
+  const change = (current: number, prior: number) => (prior > 0 ? (current / prior - 1) * 100 : null);
+  const note = (v: number | null) => (v === null ? 's/d' : `${v > 0.05 ? '▲' : v < -0.05 ? '▼' : '='} ${formatBar(v, { signed: true, suffix: '%' })}`);
+  const bar = (label: string, current: number, prior: number, kind?: Bar['kind']): Bar => {
+    const v = change(current, prior);
+    return { label, value: millions(current), change: v, note: note(v), kind };
+  };
+  const bars: Bar[] = limited.map(g => bar(name(dim, g.code), g.total, previous.get(g.code) ?? 0));
+  // El orden por variación reordena las barras mostradas, que se eligen siempre por monto.
+  if (order === 'change') bars.sort((a, b) => (b.change ?? -Infinity) - (a.change ?? -Infinity));
+  const priorTotal = sum(before.data ?? []);
+  if (limited.length < ranked.length) {
+    const shownPrior = limited.reduce((n, g) => n + (previous.get(g.code) ?? 0), 0);
+    bars.push(bar(`Resto (${ranked.length - limited.length})`, sum(ranked.slice(limited.length)), priorTotal - shownPrior, 'rest'));
+  }
+  const totalChange = change(sum(ranked), priorTotal);
   const suppressed = (chart.data ?? []).reduce((n, g) => n + g.suppressed, 0);
+  const versus = ready ? B.rangeLabel(prevFrom!, prevTo!) : '';
 
   const detail = [
     first ? `${c.one}: ${name(c.level1, first)}` : '',
@@ -85,14 +110,14 @@ export default function TradeBreakdown({ view, version }: { view: (typeof TRADE_
     countries.length ? `${countries.length > 4 ? `${countries.length} países` : countries.map(x => name('pais_cod', x)).join(', ')}` : ''
   ].filter(Boolean).join(' · ');
   const span = ready ? `${PERIODS[period]}: ${B.rangeLabel(from!, to!)}` : '';
-  const caption = `US$ millones ${c.basis} · ${view.base === 'exportaciones' ? 'Exportaciones' : 'Importaciones'} argentinas · ${span}${detail ? ` · ${detail}` : ''} · Total: US$ ${fmt(Math.round(millions(sum(ranked))))} millones`;
+  const caption = `US$ millones ${c.basis} y variación % vs. ${versus} · ${view.base === 'exportaciones' ? 'Exportaciones' : 'Importaciones'} argentinas · ${span}${detail ? ` · ${detail}` : ''} · Total: US$ ${fmt(Math.round(millions(sum(ranked))))} millones (${note(totalChange)})`;
 
   const needle = B.normalize(search);
   const partnerList = sorted(partners.data, 'pais_cod');
   // Los países elegidos siguen visibles aunque no tengan operaciones con los filtros actuales.
   const listed = [...countries.filter(x => !partnerList.some(g => g.code === x)), ...partnerList.map(g => g.code)]
     .filter(x => !needle || B.normalize(name('pais_cod', x)).includes(needle));
-  const error = latest.error || names.error || level1.error || level2.error || partners.error || chart.error;
+  const error = latest.error || names.error || level1.error || level2.error || partners.error || chart.error || before.error;
 
   return (
     <div className="data-panel">
@@ -143,7 +168,7 @@ export default function TradeBreakdown({ view, version }: { view: (typeof TRADE_
 
       <div className="chart-card">
         <div className="chart-head">
-          <div><strong>{span || 'Consultando…'}</strong><small>Total seleccionado: US$ {fmt(Math.round(millions(sum(ranked))))} millones {c.basis}</small></div>
+          <div><strong>{span || 'Consultando…'}</strong><small>Total seleccionado: US$ {fmt(Math.round(millions(sum(ranked))))} millones {c.basis}{before.data ? ` · ${note(totalChange)} vs. ${versus}` : ''}</small></div>
         </div>
         <div className="filters">
           <label className="dim">Barras por
@@ -154,6 +179,20 @@ export default function TradeBreakdown({ view, version }: { view: (typeof TRADE_
               <option value="pais_cod">País</option>
             </select>
           </label>
+          <label className="dim">Ordenar por
+            <select value={order} onChange={e => setOrder(e.target.value as typeof order)}>
+              <option value="value">Monto en US$</option>
+              <option value="change">Variación %</option>
+            </select>
+          </label>
+          {period === 'month' && (
+            <label className="dim">Comparar con
+              <select value={against} onChange={e => setAgainst(e.target.value as typeof against)}>
+                <option value="previous">Mes anterior</option>
+                <option value="year">Mismo mes del año anterior</option>
+              </select>
+            </label>
+          )}
           <label className="dim">Mostrar
             <select value={top} onChange={e => setTop(Number(e.target.value))}>
               {[10, 15, 25, 50].map(n => <option key={n} value={n}>Primeros {n} y resto</option>)}
@@ -161,10 +200,11 @@ export default function TradeBreakdown({ view, version }: { view: (typeof TRADE_
             </select>
           </label>
         </div>
+        {order === 'change' && limited.length < ranked.length && <div className="notice">Se ordenan por variación los {limited.length} de mayor monto. Para ordenar todos, elegí "Todas las barras".</div>}
         {suppressed > 0 && <div className="notice">{fmt(suppressed)} celdas están bajo secreto estadístico y no suman: el total puede ser inferior al oficial.</div>}
-        {bars.length && !names.loading ? (
+        {bars.length && !names.loading && before.data ? (
           <BarChart name={`econsur-${view.id}-${B.periodOf(from!)}-${B.periodOf(to!)}`} bars={bars} caption={caption} decimals={bars.some(b => b.value < 10) ? 2 : 0} />
-        ) : <div className="chart-empty">{chart.loading || latest.loading || names.loading ? 'Consultando INDEC…' : 'No hay operaciones publicadas con estos filtros.'}</div>}
+        ) : <div className="chart-empty">{chart.loading || before.loading || latest.loading || names.loading ? 'Consultando INDEC…' : 'No hay operaciones publicadas con estos filtros.'}</div>}
       </div>
     </div>
   );

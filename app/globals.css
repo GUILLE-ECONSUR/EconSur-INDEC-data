@@ -76,3 +76,7 @@ input,select,textarea{background-color:var(--surface);color:var(--ink)}
 .chart-card .dim,.trade-filters .dim,.trade-filters .multi summary{text-transform:none}
 .trade-filters .multi-panel{left:auto;right:0}
 @media(max-width:760px){.trade-filters .multi-field{flex:1 1 100%;max-width:none}.trade-filters .multi-panel{position:static;width:auto;max-width:100%;margin-top:4px}}
+/* v7: X-13 */
+.x13-settings{margin-top:12px;font-size:10px;color:var(--text)}
+.x13-settings summary{cursor:pointer;font-weight:600}
+.x13-settings .dim{text-transform:none}
