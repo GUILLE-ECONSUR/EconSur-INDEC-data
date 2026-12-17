@@ -3,6 +3,8 @@ import { useState } from 'react';
 import { ChevronLeft, ChevronRight, Download, FileSpreadsheet, Info, Search, Table2 } from 'lucide-react';
 import { conventionalSigns, type Dataset } from '@/lib/catalog';
 import * as S from '@/lib/stats';
+import { loadCpi } from '@/lib/analysis';
+import { fromInput, toInput } from '@/lib/prices';
 import Chart from './Chart';
 import EmaeSectors from './EmaeSectors';
 import IpiComponents from './IpiComponents';
@@ -27,6 +29,10 @@ export default function Explorer({ ds, version }: { ds: Dataset; version: number
   const [sort, setSort] = useState('');
   const [exporting, setExporting] = useState('');
   const [exportMessage, setExportMessage] = useState('');
+  const [dateFrom, setDateFrom] = useState('');
+  const [dateTo, setDateTo] = useState('');
+  const [adjust, setAdjust] = useState(false);
+  const [constant, setConstant] = useState('');
 
   const measure = ds.measures.find(m => m.field === measureField) ?? ds.measures[0];
   const options = useAsync(`options:${ds.id}:${version}`, signal => loadOptions(ds, signal));
@@ -78,7 +84,30 @@ export default function Explorer({ ds, version }: { ds: Dataset; version: number
     }
   };
 
-  const points = series.data?.points ?? [];
+  // Precios: rango de fechas y, salvo en el propio IPC, ajuste a precios constantes.
+  const prices = ds.category === 'Precios';
+  const selectionText = Object.values(resolved?.selection ?? {}).join(' ').normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+  const adjustable = prices && ds.id !== 'ipc' && !!measure && !isRate(resolved?.selection ?? {}, measure)
+    && !/\bice\b|inversa|coeficiente/i.test(selectionText);
+  const adjusting = adjust && adjustable;
+  const cpi = useAsync(adjusting ? `explorer:cpi:${version}` : '', signal => loadCpi(signal));
+  const raw = series.data?.points ?? [];
+  const monthOf = (p: { period: string }) => S.parsePeriod(p.period)?.t;
+  const cpiLast = cpi.data ? S.sortedKeys(cpi.data).at(-1) : undefined;
+  const lastCommon = cpi.data ? raw.map(monthOf).filter((t): t is number => t !== undefined && cpi.data!.values.has(t)).sort((a, b) => a - b).at(-1) : undefined;
+  const constantMonth = fromInput(constant) ?? lastCommon ?? cpiLast;
+  const reference = constantMonth === undefined ? undefined : cpi.data?.values.get(constantMonth);
+  const valued = !adjusting ? raw : !reference ? [] : raw.flatMap(p => {
+    const t = monthOf(p);
+    const c = t === undefined ? undefined : cpi.data!.values.get(t);
+    return c ? [{ ...p, value: p.value === null ? null : (p.value * reference) / c }] : [];
+  });
+  const rawMonths = valued.map(monthOf).filter((t): t is number => t !== undefined);
+  const firstMonth = rawMonths.length ? Math.min(...rawMonths) : undefined;
+  const lastMonth = rawMonths.length ? Math.max(...rawMonths) : undefined;
+  const rangeFrom = prices ? fromInput(dateFrom) ?? firstMonth : undefined;
+  const rangeTo = prices ? fromInput(dateTo) ?? lastMonth : undefined;
+  const points = !prices ? valued : valued.filter(p => { const t = monthOf(p); return t === undefined || ((rangeFrom === undefined || t >= rangeFrom) && (rangeTo === undefined || t <= rangeTo)); });
   const numeric = points.filter(p => p.value !== null);
   // En proyecciones de población se toma el año en curso, no el último año proyectado.
   const projection = ds.dateField === 'fecha';
@@ -144,6 +173,26 @@ export default function Explorer({ ds, version }: { ds: Dataset; version: number
             </div>
             {series.data?.duplicated && <div className="notice error">La selección todavía devuelve varios valores por período. Revisá los filtros antes de usar el gráfico.</div>}
             {!!series.data?.suppressed && <div className="notice">{fmt(series.data.suppressed)} celdas sin valor (secreto estadístico) no están incluidas en los totales.</div>}
+            {prices && (
+              <div className="filters" data-testid="explorador-fechas">
+                <label className="dim">Desde
+                  <input type="month" className="date-input" value={toInput(rangeFrom)} min={toInput(firstMonth)} max={toInput(lastMonth)} onChange={e => setDateFrom(e.target.value)} />
+                </label>
+                <label className="dim">Hasta
+                  <input type="month" className="date-input" value={toInput(rangeTo)} min={toInput(firstMonth)} max={toInput(lastMonth)} onChange={e => setDateTo(e.target.value)} />
+                </label>
+                {(dateFrom || dateTo) && <button className="clear-filters" onClick={() => { setDateFrom(''); setDateTo(''); }}>Toda la serie</button>}
+                {adjustable && <label className="check"><input type="checkbox" checked={adjust} onChange={e => setAdjust(e.target.checked)} /> Ajustar por IPC</label>}
+                {adjusting && (
+                  <label className="dim">A precios de
+                    <input type="month" className="date-input" value={toInput(constantMonth)} max={toInput(cpiLast)} onChange={e => setConstant(e.target.value)} />
+                  </label>
+                )}
+              </div>
+            )}
+            {adjusting && cpi.error && <div className="notice error">{cpi.error}</div>}
+            {adjusting && !!cpi.data && !reference && <div className="notice">No hay IPC para {constantMonth === undefined ? 'ese mes' : S.formatPeriod(constantMonth, 12)}. Elegí otro mes en “A precios de”.</div>}
+            {adjusting && !!reference && <p className="updated">A precios constantes de {S.formatPeriod(constantMonth!, 12)} · deflactado por IPC Nacional, Nivel general (desde 12/2016).</p>}
             {numeric.length ? (
               <>
                 {!rate && (
@@ -157,14 +206,14 @@ export default function Explorer({ ds, version }: { ds: Dataset; version: number
                   </div>
                 )}
                 <Chart name={`econsur-${ds.id}`} labels={points.map(p => periodLabel(p.period))} height={340}
-                  series={[{ key: 'serie', name: `${ds.title}${ds.measures.length > 1 ? ` · ${measure.label}` : ''}`, color: '#257de0', axis: 'left', unit: baseMonth !== undefined ? 'base 100' : measure.unit ?? resolved?.selection.unidad_de_medida ?? (rate ? '%' : 'índice'), values: chartValues }]} />
+                  series={[{ key: 'serie', name: `${ds.title}${ds.measures.length > 1 ? ` · ${measure.label}` : ''}${adjusting ? ` · a precios de ${S.formatPeriod(constantMonth!, 12)}` : ''}`, color: '#257de0', axis: 'left', unit: baseMonth !== undefined ? 'base 100' : measure.unit ?? resolved?.selection.unidad_de_medida ?? (rate ? '%' : 'índice'), values: chartValues }]} />
                 <div className="analysis-strip">
                   <div><small>{projection ? 'Valor para el año en curso' : 'Último valor'}</small><strong>{fmt(last?.value)}</strong></div>
                   <div><small>{rate ? 'Cambio vs. anterior (p.p.)' : 'Variación vs. período anterior'}</small><strong>{change === null ? '—' : `${change >= 0 ? '+' : ''}${fmt(change)}${rate ? ' p.p.' : '%'}`}</strong></div>
                   <div><small>{projection ? 'Año' : 'Último período'}</small><strong>{periodLabel(last?.period)}</strong></div>
                 </div>
               </>
-            ) : <div className="chart-empty">{series.loading || options.loading ? 'Cargando serie histórica…' : 'No hay observaciones numéricas para esta selección.'}</div>}
+            ) : <div className="chart-empty">{series.loading || options.loading || (adjusting && cpi.loading) ? 'Cargando serie histórica…' : 'No hay observaciones numéricas para esta selección y período.'}</div>}
           </div>
         </>
       ) : <div className="notice">Este conjunto es un diccionario de códigos y no contiene series temporales.</div>}

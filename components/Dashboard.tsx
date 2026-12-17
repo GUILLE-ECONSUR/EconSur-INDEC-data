@@ -6,6 +6,8 @@ import MetricCard, { cards } from './MetricCard';
 import Explorer from './Explorer';
 import TradeBreakdown, { TRADE_VIEWS } from './TradeBreakdown';
 import RealWages, { REAL_WAGES_VIEW } from './RealWages';
+import IpcCategories, { IPC_CATEGORIES_VIEW } from './IpcCategories';
+import WholesalePrices, { WHOLESALE_VIEW } from './WholesalePrices';
 import Compare from './Compare';
 import Lab from './Lab';
 import ThemeSwitch from './ThemeSwitch';
@@ -42,7 +44,7 @@ export default function Dashboard() {
   const ds = datasets.find(d => d.id === selected) ?? datasets[0];
   const trade = TRADE_VIEWS.find(v => v.id === selected);
   // Las vistas derivadas se listan a continuación del conjunto del que salen.
-  const views = [...TRADE_VIEWS, REAL_WAGES_VIEW];
+  const views = [...TRADE_VIEWS, REAL_WAGES_VIEW, IPC_CATEGORIES_VIEW, WHOLESALE_VIEW];
   const derived = views.find(v => v.id === selected);
   const list: { id: string; title: string; category: string }[] = datasets.flatMap(d => [d, ...views.filter(v => v.base === d.id)]);
   const visible = category === 'Todas' ? list : list.filter(d => d.category === category);
@@ -127,6 +129,8 @@ export default function Dashboard() {
                 {/* `key` reinicia filtros al cambiar de conjunto. */}
                 {trade ? <TradeBreakdown key={trade.id} view={trade} version={version} />
                   : selected === REAL_WAGES_VIEW.id ? <RealWages version={version} />
+                  : selected === IPC_CATEGORIES_VIEW.id ? <IpcCategories version={version} />
+                  : selected === WHOLESALE_VIEW.id ? <WholesalePrices version={version} />
                   : <Explorer key={ds.id} ds={ds} version={version} />}
               </div>
             </>
