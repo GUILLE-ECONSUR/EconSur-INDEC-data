@@ -1,6 +1,6 @@
 // Armado de las series del laboratorio: consulta + cadena de transformaciones.
 import { datasets, type Dataset } from './catalog';
-import { byId, isRate, loadOptions, loadSeries, optionLabel, resolveSelection, type Preferences, type Selection } from './series';
+import { byId, isRate, loadOptions, loadSeries, normalize, optionLabel, resolveSelection, type Options, type Preferences, type Selection } from './series';
 import * as S from './stats';
 import { X13_DEFAULTS, type X13Config, type X13Response } from './x13-config';
 
@@ -19,7 +19,7 @@ export type Spec = {
   /** Desestacionalización propia con X-13: serie ajustada o tendencia-ciclo. */
   x13?: 'sa' | 'tc';
 };
-export type Settings = { base: string; frequency: 0 | 4 | 1; cpiRegion: string; rebase?: boolean; x13?: X13Config };
+export type Settings = { base: string; frequency: 0 | 4 | 1; rebase?: boolean; x13?: X13Config };
 
 /** Series en pesos o índices de precios: tiene sentido dividirlas por el IPC. */
 const DEFLATABLE = ['salarios', 'canastas', 'crianza', 'icc', 'redeterminacion', 'sipm', 'ipc'];
@@ -43,10 +43,26 @@ export async function loadRaw(spec: Spec, signal?: AbortSignal, preferences: Pre
   return { spec, ds, name: ds.title, detail, rate: isRate(selection, measure), raw: S.toSeries(series.points) };
 }
 
-/** IPC índice nivel general de la región elegida, usado como deflactor. */
-export async function loadCpi(region: string, signal?: AbortSignal) {
-  const spec: Spec = { key: 'cpi', dataset: 'ipc', chosen: { region }, measure: 'valor', deflate: false, average: 0, calc: 'level', axis: 'left' };
-  return (await loadRaw(spec, signal, { tipo_de_indicador: [/^indice/] })).raw;
+/**
+ * Dimensiones del IPC Nacional, Nivel general, en número índice. La coincidencia es estricta:
+ * si la API no publica esa serie se informa un error, nunca se reemplaza por otra.
+ */
+export function headlineCpi(options: Options): Selection {
+  const text = (value: unknown) => normalize(String(value ?? ''));
+  const row = options.rows.find(r => text(r.region) === 'nacional' && text(r.nivel) === 'nivel general'
+    && (text(r.descripcion) === 'nivel general' || text(r.codigo) === '0') && text(r.tipo_de_indicador) === 'indice');
+  if (!row) throw new Error('INDEC no devolvió la serie IPC Nacional · Nivel general en número índice.');
+  return Object.fromEntries(byId('ipc').dims.map(dim => [dim, String(row[dim])]));
+}
+
+/** Deflactor de la app: IPC Nacional, Nivel general, número índice. */
+export async function loadCpi(signal?: AbortSignal) {
+  const ds = byId('ipc');
+  const options = await loadOptions(ds, signal);
+  const { selection } = resolveSelection(ds, options, headlineCpi(options));
+  const series = await loadSeries(ds, selection, ds.measures[0], signal);
+  if (series.duplicated) throw new Error('El IPC Nacional · Nivel general devolvió varios valores por período.');
+  return S.toSeries(series.points);
 }
 
 export const monthKey = (yyyymm: string) => S.parsePeriod(yyyymm)?.t;

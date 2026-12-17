@@ -5,6 +5,7 @@ import { categories, conventionalSigns, datasets } from '@/lib/catalog';
 import MetricCard, { cards } from './MetricCard';
 import Explorer from './Explorer';
 import TradeBreakdown, { TRADE_VIEWS } from './TradeBreakdown';
+import RealWages, { REAL_WAGES_VIEW } from './RealWages';
 import Compare from './Compare';
 import Lab from './Lab';
 import ThemeSwitch from './ThemeSwitch';
@@ -40,8 +41,10 @@ export default function Dashboard() {
 
   const ds = datasets.find(d => d.id === selected) ?? datasets[0];
   const trade = TRADE_VIEWS.find(v => v.id === selected);
-  // Las vistas por rubro y país se listan junto a los conjuntos de comercio exterior.
-  const list: { id: string; title: string; category: string }[] = datasets.flatMap(d => [d, ...TRADE_VIEWS.filter(v => v.base === d.id)]);
+  // Las vistas derivadas se listan a continuación del conjunto del que salen.
+  const views = [...TRADE_VIEWS, REAL_WAGES_VIEW];
+  const derived = views.find(v => v.id === selected);
+  const list: { id: string; title: string; category: string }[] = datasets.flatMap(d => [d, ...views.filter(v => v.base === d.id)]);
   const visible = category === 'Todas' ? list : list.filter(d => d.category === category);
   const nav = (id: View, icon: React.ReactNode, text: string) => (
     <button className={view === id ? 'nav-item active' : 'nav-item'} onClick={() => setView(id)} aria-label={text}>{icon} {text}</button>
@@ -108,7 +111,7 @@ export default function Dashboard() {
                 {categories.map(c => (
                   <button key={c} className={category === c ? 'tab active' : 'tab'} onClick={() => {
                     setCategory(c);
-                    if (c !== 'Todas' && (trade?.category ?? ds.category) !== c) setSelected(datasets.find(d => d.category === c)!.id);
+                    if (c !== 'Todas' && (derived?.category ?? ds.category) !== c) setSelected(datasets.find(d => d.category === c)!.id);
                   }}>{c}</button>
                 ))}
               </div>
@@ -122,7 +125,9 @@ export default function Dashboard() {
                   ))}
                 </div>
                 {/* `key` reinicia filtros al cambiar de conjunto. */}
-                {trade ? <TradeBreakdown key={trade.id} view={trade} version={version} /> : <Explorer key={ds.id} ds={ds} version={version} />}
+                {trade ? <TradeBreakdown key={trade.id} view={trade} version={version} />
+                  : selected === REAL_WAGES_VIEW.id ? <RealWages version={version} />
+                  : <Explorer key={ds.id} ds={ds} version={version} />}
               </div>
             </>
           )}

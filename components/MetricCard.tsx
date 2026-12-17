@@ -1,7 +1,7 @@
 'use client';
 import { useAsync } from '@/lib/hooks';
-import { loadCpi, loadRaw, type Spec } from '@/lib/analysis';
-import { byId, fmt, type Preferences } from '@/lib/series';
+import { headlineCpi, loadCpi, loadRaw, type Spec } from '@/lib/analysis';
+import { byId, fmt, loadOptions, type Preferences } from '@/lib/series';
 import * as S from '@/lib/stats';
 
 type Kind = 'index' | 'inflation' | 'rate';
@@ -40,12 +40,15 @@ async function load(card: Card, signal: AbortSignal): Promise<Data> {
   const get = (prefs?: Preferences) => loadRaw(spec, signal, prefs);
 
   if (card.kind === 'inflation') {
-    const index = await get({ tipo_de_indicador: [/^indice/] });
+    // Siempre Nacional · Nivel general: se fijan región, clasificador, nivel y apertura.
+    const { region, clasificador, nivel, descripcion, codigo, ...rest } = headlineCpi(await loadOptions(byId('ipc'), signal));
+    const headline = { region, clasificador, nivel, descripcion, codigo };
+    const index = await loadRaw({ ...spec, chosen: { ...headline, ...rest } }, signal);
     const t = last(index.raw);
     if (t === undefined) throw new Error('Sin datos');
     const mom = S.percentChange(index.raw, 1);
     // Se prefiere la variación publicada por INDEC; si no está, se calcula sobre el índice.
-    const published = await get({ tipo_de_indicador: [/^v_m$/] });
+    const published = await loadRaw({ ...spec, chosen: headline }, signal, { tipo_de_indicador: [/^v_m$/] });
     const monthly = /(^|· )v_m($| ·)/i.test(published.detail) ? published.raw.values.get(t) : undefined;
     return {
       value: `${fmt(monthly ?? mom.values.get(t))}%`, period: S.formatPeriod(t, index.raw.freq), detail: 'mensual',
@@ -86,7 +89,7 @@ async function load(card: Card, signal: AbortSignal): Promise<Data> {
   lines.push({ label: 'Interanual', value: S.percentChange(s, s.freq).values.get(t), unit: '%' });
   if (card.flow) lines.push({ label: 'Acum. año', value: S.cumulativeChange(s).values.get(t), unit: '%' });
   if (card.real) {
-    const cpi = await loadCpi('Nacional', signal).catch(() => undefined);
+    const cpi = await loadCpi(signal).catch(() => undefined);
     if (cpi) {
       const real = S.deflate(s, cpi, last(cpi)!);
       lines.push({ label: 'i.a. real', value: S.percentChange(real, 12).values.get(t), unit: '%' });

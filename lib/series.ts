@@ -55,7 +55,7 @@ export function periodLabel(value: unknown) {
 
 export const conventionalSignsOf = (row: Row) => (typeof row.observaciones === 'string' ? row.observaciones.trim() : '');
 
-const normalize = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().trim();
+export const normalize = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().trim();
 
 const DEFAULTS: Preferences = {
   area_geografica_nom: [/t_31_a/, /31/],
@@ -78,6 +78,16 @@ function pick(options: string[], preferences: RegExp[] = []) {
     if (found !== undefined) return found;
   }
   return options[0];
+}
+
+/**
+ * Clasificador que contiene la serie "Nivel general". Sin esto se tomaría el primero en
+ * orden alfabético, que en el IPC es el de bienes y servicios (y devuelve "Bienes").
+ */
+function generalClassifier(rows: Row[]) {
+  const is = (value: unknown) => normalize(String(value ?? '')) === 'nivel general';
+  const row = rows.find(r => is(r.nivel) && is(r.descripcion)) ?? rows.find(r => is(r.descripcion)) ?? rows.find(r => is(r.nivel));
+  return row ? String(row.clasificador) : undefined;
 }
 
 export type Options = { rows: Row[]; labels: Record<string, Record<string, string>>; latest: string; truncated: boolean };
@@ -122,7 +132,9 @@ export function resolveSelection(ds: Dataset, options: Options, chosen: Selectio
     const text = (r: Row) => (r[dim] === null || r[dim] === undefined ? NULL_VALUE : String(r[dim]));
     const values = Array.from(new Set(rows.map(text))).sort((a, b) => a.localeCompare(b, 'es', { numeric: true }));
     if (!values.length) continue;
-    const value = values.includes(chosen[dim]) ? chosen[dim] : pick(values, [...(preferences[dim] ?? []), ...(DEFAULTS[dim] ?? [])]);
+    const value = values.includes(chosen[dim]) ? chosen[dim]
+      : (dim === 'clasificador' ? generalClassifier(rows) : undefined)
+        ?? pick(values, [...(preferences[dim] ?? []), ...(DEFAULTS[dim] ?? [])]);
     rows = rows.filter(r => text(r) === value);
     // Solo se filtra por las dimensiones que realmente distinguen series.
     if (values.length > 1) {

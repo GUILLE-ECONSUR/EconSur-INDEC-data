@@ -4,7 +4,7 @@ import { Database, Download, FileSpreadsheet, Trash2 } from 'lucide-react';
 import { datasets } from '@/lib/catalog';
 import { useAsync } from '@/lib/hooks';
 import { downloadCsv, downloadExcel, downloadFullDataset } from '@/lib/export';
-import { byId, fmt, loadOptions, type Row } from '@/lib/series';
+import { byId, fmt, type Row } from '@/lib/series';
 import * as S from '@/lib/stats';
 import { calcLabel, canDeflate, loadCpi, loadRaw, loadX13, transform, type Calc, type Loaded, type Settings, type Spec } from '@/lib/analysis';
 import SeriesPicker from './SeriesPicker';
@@ -19,7 +19,7 @@ const STORAGE = 'series-ar:laboratorio:v1';
 
 type LabSpec = Spec & { color: number; style?: ChartStyle };
 type Saved = { specs: LabSpec[]; settings: Settings; from: string; to: string };
-const DEFAULT_SETTINGS: Settings = { base: '', frequency: 0, cpiRegion: 'Nacional' };
+const DEFAULT_SETTINGS: Settings = { base: '', frequency: 0 };
 
 const make = (color: number, dataset: string, extra: Partial<LabSpec> = {}): LabSpec => ({
   key: `${dataset}-${color}-${Date.now()}`, color, dataset, chosen: {}, measure: byId(dataset).measures[0].field,
@@ -74,17 +74,13 @@ function Workbench({ state, setState, version }: { state: Saved; setState: (s: S
     }))));
 
   const needsCpi = specs.some(s => s.deflate);
-  const cpi = useAsync(needsCpi ? `cpi:${version}:${settings.cpiRegion}` : '', signal => loadCpi(settings.cpiRegion, signal));
-  const regions = useAsync(needsCpi ? 'cpi-regions' : '', async signal => {
-    const options = await loadOptions(byId('ipc'), signal);
-    return Array.from(new Set(options.rows.map(r => String(r.region)))).sort();
-  });
+  const cpi = useAsync(needsCpi ? `cpi:${version}` : '', signal => loadCpi(signal));
 
   const base = !!loaded.data && (!needsCpi || !!cpi.data);
   // X-13 corre en el servidor: solo se repite si cambia la serie, el deflactor o su configuración.
   const usesX13 = specs.some(s => s.x13);
   const x13Key = base && usesX13
-    ? `x13:${version}:${identity}:${specs.map(s => `${!!s.x13}${s.deflate}`)}:${needsCpi ? `${settings.cpiRegion}${settings.base}` : ''}:${JSON.stringify(settings.x13 ?? {})}`
+    ? `x13:${version}:${identity}:${specs.map(s => `${!!s.x13}${s.deflate}`)}:${needsCpi ? settings.base : ''}:${JSON.stringify(settings.x13 ?? {})}`
     : '';
   const adjustedData = useAsync(x13Key, signal => Promise.all(loaded.data!.map((l, i) => (specs[i].x13
     ? loadX13({ ...l, spec: specs[i] }, settings, cpi.data, signal).catch(e => ({ error: e instanceof Error ? e.message : 'No se pudo desestacionalizar.' }))
@@ -204,11 +200,7 @@ function Workbench({ state, setState, version }: { state: Saved; setState: (s: S
                   <option value={0}>Original</option><option value={4}>Trimestral</option><option value={1}>Anual</option>
                 </select>
               </label>
-              {needsCpi && (
-                <label className="dim">Región del IPC
-                  <select value={settings.cpiRegion} onChange={e => set({ cpiRegion: e.target.value })}>{(regions.data ?? [settings.cpiRegion]).map(r => <option key={r}>{r}</option>)}</select>
-                </label>
-              )}
+              {needsCpi && <span className="updated">Deflactor: IPC Nacional · Nivel general (número índice)</span>}
               <label className="dim">Desde
                 <select value={from} onChange={e => setState({ ...state, from: e.target.value })}>
                   <option value="">Inicio</option>{monthOptions.map(o => <option key={o.value} value={o.value}>{o.text}</option>)}
