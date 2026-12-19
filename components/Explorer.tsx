@@ -7,6 +7,7 @@ import { loadCpi } from '@/lib/analysis';
 import { fromInput, toInput } from '@/lib/prices';
 import Chart from './Chart';
 import EmaeSectors from './EmaeSectors';
+import EmaeSeries from './EmaeSeries';
 import IpiComponents from './IpiComponents';
 import { useAsync, useDebounced } from '@/lib/hooks';
 import { downloadCsv, downloadExcel } from '@/lib/export';
@@ -143,7 +144,7 @@ export default function Explorer({ ds, version }: { ds: Dataset; version: number
       {exportMessage && <div className="notice" role="status">{exportMessage}</div>}
       {error && <div className="notice error"><strong>No se pudo consultar la API.</strong><span>{error}</span></div>}
 
-      {measure ? (
+      {ds.id === 'emae-sectores' ? <EmaeSeries version={version} /> : measure ? (
         <>
           <div className="filters">
             {ds.measures.length > 1 && (
