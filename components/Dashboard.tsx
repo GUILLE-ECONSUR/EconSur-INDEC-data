@@ -9,6 +9,7 @@ import RealWages, { REAL_WAGES_VIEW } from './RealWages';
 import IpcCategories, { IPC_CATEGORIES_VIEW } from './IpcCategories';
 import WholesalePrices, { WHOLESALE_VIEW } from './WholesalePrices';
 import EmaeGroups, { EMAE_GROUPS_VIEW } from './EmaeGroups';
+import { LaborRates, LaborAreas, LABOR_RATES_VIEW, LABOR_AREAS_VIEW } from './LaborMarket';
 import EmaeContributions, { EMAE_CONTRIB_VIEW } from './EmaeContributions';
 import Compare from './Compare';
 import Lab from './Lab';
@@ -46,7 +47,7 @@ export default function Dashboard() {
   const ds = datasets.find(d => d.id === selected) ?? datasets[0];
   const trade = TRADE_VIEWS.find(v => v.id === selected);
   // Las vistas derivadas se listan a continuación del conjunto del que salen.
-  const views = [...TRADE_VIEWS, REAL_WAGES_VIEW, IPC_CATEGORIES_VIEW, WHOLESALE_VIEW, EMAE_GROUPS_VIEW, EMAE_CONTRIB_VIEW];
+  const views = [...TRADE_VIEWS, REAL_WAGES_VIEW, IPC_CATEGORIES_VIEW, WHOLESALE_VIEW, EMAE_GROUPS_VIEW, EMAE_CONTRIB_VIEW, LABOR_RATES_VIEW, LABOR_AREAS_VIEW];
   const derived = views.find(v => v.id === selected);
   const list: { id: string; title: string; category: string }[] = datasets.flatMap(d => [d, ...views.filter(v => v.base === d.id)]);
   const visible = category === 'Todas' ? list : list.filter(d => d.category === category);
@@ -135,6 +136,8 @@ export default function Dashboard() {
                   : selected === WHOLESALE_VIEW.id ? <WholesalePrices version={version} />
                   : selected === EMAE_GROUPS_VIEW.id ? <EmaeGroups version={version} />
                   : selected === EMAE_CONTRIB_VIEW.id ? <EmaeContributions version={version} />
+                  : selected === LABOR_RATES_VIEW.id ? <LaborRates version={version} />
+                  : selected === LABOR_AREAS_VIEW.id ? <LaborAreas version={version} />
                   : <Explorer key={ds.id} ds={ds} version={version} />}
               </div>
             </>

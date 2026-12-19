@@ -4,7 +4,7 @@ import Chart from './Chart';
 import PeriodRange, { rangeError, resolveRange } from './PeriodRange';
 import { useAsync } from '@/lib/hooks';
 import * as B from '@/lib/breakdown';
-import { classify, GROUPS, groupIndex, loadEmae, TOTAL_COLOR, type Group } from '@/lib/emae';
+import { chainedGroup, classify, GROUPS, groupIndex, loadEmae, loadSeasonal, TOTAL_COLOR, type Group } from '@/lib/emae';
 import { fmt } from '@/lib/series';
 import type { ChartSeries } from '@/lib/chart';
 
@@ -17,9 +17,16 @@ export default function EmaeGroups({ version }: { version: number }) {
   const [mode, setMode] = useState<B.Mode>('yoy');
   const [k, setK] = useState(0.5);
   const [withTotal, setWithTotal] = useState(true);
+  const [useSa, setUseSa] = useState(true);
+  const [noAgro, setNoAgro] = useState(false);
 
   const d = data.data;
-  const range = d ? resolveRange(d.last, fromText, toText, mode) : undefined;
+  const seasonal = useAsync(d && useSa ? `emae-sa:${version}:${d.last}` : '', signal => loadSeasonal(d!, signal));
+  const sa = seasonal.data;
+  const ready = !!d && (!useSa || !!sa);
+  const sectorValues = (code: string) => (useSa ? sa?.sa.get(code) : d?.sectors.get(code));
+  const totalValues = useSa ? sa?.sa.get('total') : d?.total;
+  const range = d && ready ? resolveRange(d.last, fromText, toText, mode) : undefined;
   const invalid = range ? rangeError(range) : '';
 
   let result: ReturnType<typeof classify> | undefined;
@@ -27,7 +34,8 @@ export default function EmaeGroups({ version }: { version: number }) {
   if (d && range && !invalid) {
     const growth: { code: string; name: string; growth: number }[] = [];
     for (const s of B.EMAE_SECTORS) {
-      const v = d.sectors.get(s.code);
+      if (noAgro && s.code === 'A') continue;
+      const v = sectorValues(s.code);
       const g = v ? B.variation(v, range.from, range.to, range.mode) : null;
       if (g === null) missing.push(s.name); else growth.push({ code: s.code, name: s.name, growth: g });
     }
@@ -41,15 +49,17 @@ export default function EmaeGroups({ version }: { version: number }) {
     const months = Array.from({ length: range.to - start + 1 }, (_, i) => start + i);
     labels = months.map(t => `${B.periodOf(t).slice(4)}/${B.periodOf(t).slice(0, 4)}`);
     const scale = (f: (t: number) => number | null) => { const b = f(start); return months.map(t => { const v = f(t); return v === null || !b ? null : (v / b) * 100; }); };
+    const sectorMap = new Map<string, B.Values>(B.EMAE_SECTORS.flatMap(x => { const v = sectorValues(x.code); return v ? [[x.code, v] as [string, B.Values]] : []; }));
     for (const g of ['winners', 'average', 'losers'] as Group[]) {
       const members = result.items.filter(i => i.group === g).map(i => i.code);
       if (!members.length) continue;
-      series.push({ key: g, name: `${GROUPS[g].label} (${members.length})`, color: GROUPS[g].color, axis: 'left', unit: `base 100 = ${labels[0]}`, values: scale(t => groupIndex(members, d.sectors, t)) });
+      series.push({ key: g, name: `${GROUPS[g].label} (${members.length})`, color: GROUPS[g].color, axis: 'left', unit: `base 100 = ${labels[0]}`,
+        values: useSa ? chainedGroup(members, sectorMap, months) : scale(t => groupIndex(members, sectorMap, t)) });
     }
-    if (withTotal) series.push({ key: 'total', name: 'EMAE · Nivel general', color: TOTAL_COLOR, axis: 'left', unit: `base 100 = ${labels[0]}`, values: scale(t => d.total.get(t) ?? null) });
+    if (withTotal && totalValues) series.push({ key: 'total', name: `EMAE · Nivel general${noAgro ? ' (con agro)' : ''}`, color: TOTAL_COLOR, axis: 'left', unit: `base 100 = ${labels[0]}`, values: scale(t => totalValues.get(t) ?? null) });
   }
-  const error = data.error;
-  const general = d && range && !invalid ? B.variation(d.total, range.from, range.to, range.mode) : null;
+  const error = data.error || seasonal.error;
+  const general = d && range && !invalid && totalValues ? B.variation(totalValues, range.from, range.to, range.mode) : null;
 
   return (
     <div className="data-panel">
@@ -68,6 +78,13 @@ export default function EmaeGroups({ version }: { version: number }) {
             <label className="dim">Umbral (desvíos estándar): {fmt(k)}
               <input type="range" min={0.25} max={1.5} step={0.05} value={k} onChange={e => setK(Number(e.target.value))} />
             </label>
+            <label className="dim">Índices a comparar
+              <select value={useSa ? 'sa' : 'original'} onChange={e => setUseSa(e.target.value === 'sa')}>
+                <option value="sa">Desestacionalizados (encadenados)</option>
+                <option value="original">Serie original (ponderados)</option>
+              </select>
+            </label>
+            <label className="check"><input type="checkbox" checked={noAgro} onChange={e => setNoAgro(e.target.checked)} /> Excluir A. Agro, ganadería, caza y silvicultura</label>
             <label className="check"><input type="checkbox" checked={withTotal} onChange={e => setWithTotal(e.target.checked)} /> Mostrar nivel general</label>
           </div>
         )}
@@ -84,7 +101,10 @@ export default function EmaeGroups({ version }: { version: number }) {
               <style>{'.many-series .chart-series{max-height:104px;overflow-y:auto}.group-table td.num{text-align:right}'}</style>
               <Chart name={`econsur-emae-grupos-${B.periodOf(range.from)}-${B.periodOf(range.to)}`} labels={labels} series={series} height={360} />
             </div>
-            <p className="catalog-note">Cada grupo es el promedio de los índices de sus sectores ponderado por su participación en el PIB (base 2004) y se expresa en base 100 = {labels[0]}. La serie es original: incluye estacionalidad.</p>
+            <p className="catalog-note">{useSa
+              ? <>Índices desestacionalizados (clasificación y gráfico): cada grupo se encadena mes a mes, con la variación mensual de sus sectores ponderada por su valor del mes anterior (ponderaciones 2004 de INDEC), en base 100 = {labels[0]}.{sa && Array.from(sa.source.values()).includes('X-13') ? ' Las series sin versión publicada por INDEC se desestacionalizaron en la app con X-13ARIMA-SEATS.' : ''}</>
+              : <>Cada grupo es el promedio de los índices de sus sectores ponderado por su participación en el PIB (base 2004), en base 100 = {labels[0]}. La serie es original: incluye estacionalidad.</>}
+              {noAgro ? ' El agro queda fuera de la clasificación y de los grupos; el nivel general se muestra completo.' : ''}</p>
             <div className="table-wrap group-table">
               <table>
                 <thead><tr><th>Grupo</th><th>Sector</th><th>Crecimiento acumulado %</th><th>Desvíos vs. media</th></tr></thead>
@@ -96,7 +116,7 @@ export default function EmaeGroups({ version }: { version: number }) {
               </table>
             </div>
           </>
-        ) : !invalid && !error && <div className="chart-empty">{data.loading ? 'Calculando…' : 'No hay datos completos para ese período.'}</div>}
+        ) : !invalid && !error && <div className="chart-empty">{data.loading || (useSa && !sa) ? (useSa ? 'Desestacionalizando series con X-13… puede demorar unos segundos' : 'Calculando…') : 'No hay datos completos para ese período.'}</div>}
       </div>
     </div>
   );
