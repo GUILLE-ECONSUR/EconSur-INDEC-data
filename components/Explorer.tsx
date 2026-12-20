@@ -86,13 +86,32 @@ export default function Explorer({ ds, version }: { ds: Dataset; version: number
   };
 
   // Precios: rango de fechas y, salvo en el propio IPC, ajuste a precios constantes.
-  const prices = ds.category === 'Precios';
+  const ipi = ds.id === 'ipi-manufacturero' || ds.id === 'ipi-minero';
+  const prices = ds.category === 'Precios' || ds.id === 'icc' || ipi;
   const selectionText = Object.values(resolved?.selection ?? {}).join(' ').normalize('NFD').replace(/[\u0300-\u036f]/g, '');
-  const adjustable = prices && ds.id !== 'ipc' && !!measure && !isRate(resolved?.selection ?? {}, measure)
+  const adjustable = (ds.category === 'Precios' || ds.id === 'icc') && ds.id !== 'ipc' && !!measure && !isRate(resolved?.selection ?? {}, measure)
     && !/\bice\b|inversa|coeficiente/i.test(selectionText);
   const adjusting = adjust && adjustable;
   const cpi = useAsync(adjusting ? `explorer:cpi:${version}` : '', signal => loadCpi(signal));
   const raw = series.data?.points ?? [];
+
+  // IPI: se pueden sumar al gráfico la serie desestacionalizada, la tendencia-ciclo y la media móvil trimestral.
+  const [withSa, setWithSa] = useState(false);
+  const [withTc, setWithTc] = useState(false);
+  const [withMa, setWithMa] = useState(false);
+  const [maOf, setMaOf] = useState<'main' | 'sa'>('main');
+  const serieChoice = resolved?.choices.find(c => c.dim === 'serie');
+  const serieNow = resolved?.selection.serie;
+  const findSerie = (re: RegExp) => serieChoice?.options.find(o => re.test(o.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()));
+  const saName = findSerie(/desest/);
+  const tcName = findSerie(/tendencia/);
+  const extra = (name?: string, on?: boolean) => ipi && !!on && !!name && name !== serieNow && !!resolved && !!measure;
+  const needSa = extra(saName, withSa || (withMa && maOf === 'sa'));
+  const needTc = extra(tcName, withTc);
+  const saSeries = useAsync(needSa ? `series:${ds.id}:${version}:${measureField}:sa:${JSON.stringify({ ...resolved!.selection, serie: saName })}` : '', signal =>
+    loadSeries(ds, { ...resolved!.selection, serie: saName! }, measure, signal));
+  const tcSeries = useAsync(needTc ? `series:${ds.id}:${version}:${measureField}:tc:${JSON.stringify({ ...resolved!.selection, serie: tcName })}` : '', signal =>
+    loadSeries(ds, { ...resolved!.selection, serie: tcName! }, measure, signal));
   const monthOf = (p: { period: string }) => S.parsePeriod(p.period)?.t;
   const cpiLast = cpi.data ? S.sortedKeys(cpi.data).at(-1) : undefined;
   const lastCommon = cpi.data ? raw.map(monthOf).filter((t): t is number => t !== undefined && cpi.data!.values.has(t)).sort((a, b) => a - b).at(-1) : undefined;
@@ -125,6 +144,28 @@ export default function Explorer({ ds, version }: { ds: Dataset; version: number
     const parsed = S.parsePeriod(p.period);
     return !!parsed && !!p.value && S.endMonth(parsed.t, parsed.freq) >= baseMonth;
   });
+  type Pt = { period: string; value: number | null };
+  const mapOf = (pts?: Pt[]) => new Map((pts ?? []).map(p => [p.period, p.value] as [string, number | null]));
+  const movingAvg = (pts: Pt[]) => {
+    const out = new Map<string, number | null>();
+    const ts = pts.map(p => S.parsePeriod(p.period)?.t);
+    pts.forEach((p, i) => {
+      const ok = i >= 2 && ts[i] !== undefined && ts[i - 2] === ts[i]! - 2 && pts[i - 2].value !== null && pts[i - 1].value !== null && p.value !== null;
+      out.set(p.period, ok ? (pts[i - 2].value! + pts[i - 1].value! + p.value!) / 3 : null);
+    });
+    return out;
+  };
+  const rebased = (m: Map<string, number | null>) => {
+    const b = basePoint ? m.get(basePoint.period) : undefined;
+    return points.map(p => { const v = m.get(p.period) ?? null; return baseMonth === undefined ? v : v !== null && b ? (v / b) * 100 : null; });
+  };
+  const extraSeries: { key: string; name: string; color: string; values: (number | null)[] }[] = [];
+  if (ipi && withSa && saName && saName !== serieNow) extraSeries.push({ key: 'sa', name: 'Desestacionalizada', color: '#f47230', values: rebased(mapOf(saSeries.data?.points)) });
+  if (ipi && withTc && tcName && tcName !== serieNow) extraSeries.push({ key: 'tc', name: 'Tendencia-ciclo', color: '#00b894', values: rebased(mapOf(tcSeries.data?.points)) });
+  if (ipi && withMa) {
+    const source = maOf === 'sa' && saName ? (saName === serieNow ? valued : saSeries.data?.points ?? []) : valued;
+    extraSeries.push({ key: 'ma', name: `Media móvil trimestral${maOf === 'sa' && saName ? ' (desest.)' : ''}`, color: '#8e5bd6', values: rebased(movingAvg(source)) });
+  }
   const chartValues = points.map(p => (baseMonth === undefined ? p.value : basePoint && p.value !== null ? (p.value / basePoint.value!) * 100 : null));
 
   return (
@@ -206,8 +247,22 @@ export default function Explorer({ ds, version }: { ds: Dataset; version: number
                     {base && !basePoint && <span className="updated">No hay datos desde esa fecha.</span>}
                   </div>
                 )}
+                {ipi && (
+                  <div className="filters" data-testid="ipi-extras">
+                    {saName && saName !== serieNow && <label className="check"><input type="checkbox" checked={withSa} onChange={e => setWithSa(e.target.checked)} /> Agregar serie desestacionalizada</label>}
+                    {tcName && tcName !== serieNow && <label className="check"><input type="checkbox" checked={withTc} onChange={e => setWithTc(e.target.checked)} /> Agregar tendencia-ciclo</label>}
+                    <label className="check"><input type="checkbox" checked={withMa} onChange={e => setWithMa(e.target.checked)} /> Agregar media móvil trimestral</label>
+                    {withMa && saName && saName !== serieNow && (
+                      <label className="dim">Media móvil de
+                        <select value={maOf} onChange={e => setMaOf(e.target.value as 'main' | 'sa')}><option value="main">la serie elegida</option><option value="sa">la serie desestacionalizada</option></select>
+                      </label>
+                    )}
+                    {(saSeries.loading || tcSeries.loading) && <span className="updated">Cargando series adicionales…</span>}
+                    {(saSeries.error || tcSeries.error) && <span className="updated">{saSeries.error || tcSeries.error}</span>}
+                  </div>
+                )}
                 <Chart name={`econsur-${ds.id}`} labels={points.map(p => periodLabel(p.period))} height={340}
-                  series={[{ key: 'serie', name: `${ds.title}${ds.measures.length > 1 ? ` · ${measure.label}` : ''}${adjusting ? ` · a precios de ${S.formatPeriod(constantMonth!, 12)}` : ''}`, color: '#257de0', axis: 'left', unit: baseMonth !== undefined ? 'base 100' : measure.unit ?? resolved?.selection.unidad_de_medida ?? (rate ? '%' : 'índice'), values: chartValues }]} />
+                  series={[{ key: 'serie', name: `${ds.title}${ds.measures.length > 1 ? ` · ${measure.label}` : ''}${ipi && serieNow ? ` · ${serieNow}` : ''}${adjusting ? ` · a precios de ${S.formatPeriod(constantMonth!, 12)}` : ''}`, color: '#257de0', axis: 'left', unit: baseMonth !== undefined ? 'base 100' : measure.unit ?? resolved?.selection.unidad_de_medida ?? (rate ? '%' : 'índice'), values: chartValues }, ...extraSeries.map(e => ({ ...e, axis: 'left' as const, unit: baseMonth !== undefined ? 'base 100' : measure.unit ?? resolved?.selection.unidad_de_medida ?? 'índice' }))]} />
                 <div className="analysis-strip">
                   <div><small>{projection ? 'Valor para el año en curso' : 'Último valor'}</small><strong>{fmt(last?.value)}</strong></div>
                   <div><small>{rate ? 'Cambio vs. anterior (p.p.)' : 'Variación vs. período anterior'}</small><strong>{change === null ? '—' : `${change >= 0 ? '+' : ''}${fmt(change)}${rate ? ' p.p.' : '%'}`}</strong></div>

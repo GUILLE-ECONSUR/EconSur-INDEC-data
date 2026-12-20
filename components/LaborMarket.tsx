@@ -29,7 +29,7 @@ export function LaborRates({ version }: { version: number }) {
   const labor = data.data;
   const [area, setArea] = useState('');
   const [kind, setKind] = useState<'original' | 'sa'>('sa');
-  const [freq, setFreq] = useState<'q' | 'y'>('q');
+  const [freq, setFreq] = useState<'q' | 'y' | 'q_pct' | 'yoy_pct' | 'y_pct'>('q');
   const [fromT, setFrom] = useState<number | null>(null);
   const [toT, setTo] = useState<number | null>(null);
 
@@ -50,15 +50,23 @@ export function LaborRates({ version }: { version: number }) {
   if (labor && !error && (kind === 'original' || adjusted.data)) {
     const quarters = Array.from({ length: to - from + 1 }, (_, i) => from + i);
     const pick = (m: Measure) => (kind === 'sa' ? adjusted.data?.get(m) : labor.data.get(current)?.get(m));
-    if (freq === 'q') {
+    // Desocupación en el eje derecho; actividad y empleo en el izquierdo.
+    const axisOf = (m: Measure) => (m === 'tasa_de_desocupacion' ? 'right' as const : 'left' as const);
+    const pct = (a: number | undefined, b: number | undefined) => (a === undefined || b === undefined || !b ? null : (a / b - 1) * 100);
+    const make = (m: Measure, i: number, values: (number | null)[], unit: string): ChartSeries => ({ key: m, name: MEASURES[m], color: COLORS[i], axis: axisOf(m), unit, values });
+    if (freq === 'q' || freq === 'q_pct' || freq === 'yoy_pct') {
+      const lag = freq === 'q_pct' ? 1 : 4;
       labels = quarters.map(quarterLabel);
-      series = RATES.map((m, i) => ({ key: m, name: MEASURES[m], color: COLORS[i], axis: 'left' as const, unit: '%', values: quarters.map(t => pick(m)?.get(t) ?? null) }));
+      series = RATES.map((m, i) => make(m, i, quarters.map(t => (freq === 'q' ? pick(m)?.get(t) ?? null : pct(pick(m)?.get(t), pick(m)?.get(t - lag)))), freq === 'q' ? '%' : 'variación %'));
     } else {
-      const means = RATES.map(m => (pick(m) ? annualMean(pick(m)!, from, to) : new Map<number, number>()));
-      // Solo años completos: el año en curso queda afuera hasta tener los cuatro trimestres.
-      const years = Array.from(new Set(means.flatMap(a => Array.from(a.keys())))).sort((x, y) => x - y);
+      // Años completos; para la variación anual se pide también el año anterior completo.
+      const margin = freq === 'y_pct' ? 4 : 0;
+      const means = RATES.map(m => (pick(m) ? annualMean(pick(m)!, from - margin, to) : new Map<number, number>()));
+      const firstYear = Math.ceil(from / 4);
+      const years = Array.from(new Set(means.flatMap(a => Array.from(a.keys())))).filter(y => y >= firstYear).sort((x, y) => x - y);
       labels = years.map(String);
-      series = RATES.map((m, i) => ({ key: m, name: MEASURES[m], color: COLORS[i], axis: 'left' as const, unit: '%', values: years.map(y => means[i].get(y) ?? null) }));
+      series = RATES.map((m, i) => make(m, i, years.map(y => (freq === 'y' ? means[i].get(y) ?? null : pct(means[i].get(y), means[i].get(y - 1)))), freq === 'y' ? '%' : 'variación %'));
+      if (freq === 'y_pct') { const keep = years.map((_, j) => series.some(x => x.values[j] !== null)); labels = labels.filter((_, j) => keep[j]); series = series.map(x => ({ ...x, values: x.values.filter((_, j) => keep[j]) })); }
     }
   }
   const waiting = kind === 'sa' && !adjusted.data && !error;
@@ -69,7 +77,7 @@ export function LaborRates({ version }: { version: number }) {
         <div>
           <div className="eyebrow">TRABAJO E INGRESOS</div>
           <h3>{LABOR_RATES_VIEW.title}</h3>
-          <p>Las tres tasas del mercado de trabajo (EPH) en un mismo gráfico, con o sin estacionalidad.</p>
+          <p>Las tres tasas del mercado de trabajo (EPH) en un mismo gráfico, con o sin estacionalidad. La desocupación se lee en el eje derecho; actividad y empleo, en el izquierdo.</p>
         </div>
       </div>
       <div className="chart-card">
@@ -87,8 +95,11 @@ export function LaborRates({ version }: { version: number }) {
             </label>
             <label className="dim">Frecuencia
               <select value={freq} onChange={e => setFreq(e.target.value as typeof freq)}>
-                <option value="q">Trimestral</option>
+                <option value="q">Trimestral (nivel)</option>
                 <option value="y">Anual (promedio de los 4 trimestres)</option>
+                <option value="q_pct">Variación trimestral % (vs. trimestre anterior)</option>
+                <option value="yoy_pct">Variación anual % (vs. mismo trimestre del año anterior)</option>
+                <option value="y_pct">Variación anual % (promedio anual vs. año anterior)</option>
               </select>
             </label>
             <Quarters labor={labor} label="Desde" value={from} onChange={setFrom} />

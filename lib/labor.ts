@@ -55,13 +55,21 @@ export async function adjustQuarterly(values: Quarterly, signal?: AbortSignal): 
   while (start > 0 && keys[start - 1] === keys[start] - 1) start--;
   const used = keys.slice(start);
   if (used.length < 20) throw new Error(`Muy pocas observaciones trimestrales (${used.length}): X-13 necesita al menos 20.`);
-  const response = await fetch('/api/x13', {
-    method: 'POST', signal, headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ freq: 4, start: used[0], values: used.map(t => values.get(t)), config: { ...X13_DEFAULTS, days: 'none' } })
-  });
-  const payload = await response.json().catch(() => null);
-  if (!response.ok || !payload) throw new Error(payload?.error || `Error HTTP ${response.status} al desestacionalizar.`);
-  const r = payload as X13Response;
+  let r: X13Response | undefined;
+  let failure: unknown;
+  for (const model of ['auto', 'airline'] as const) {
+    try {
+      const response = await fetch('/api/x13', {
+        method: 'POST', signal, headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ freq: 4, start: used[0], values: used.map(t => values.get(t)), config: { ...X13_DEFAULTS, days: 'none', model } })
+      });
+      const payload = await response.json().catch(() => null);
+      if (!response.ok || !payload) throw new Error(payload?.error || `Error HTTP ${response.status} al desestacionalizar.`);
+      r = payload as X13Response;
+      break;
+    } catch (e) { if (signal?.aborted) throw e; failure = e; }
+  }
+  if (!r) throw failure;
   return new Map(used.map((t, i) => [t, r.sa[i]]));
 }
 

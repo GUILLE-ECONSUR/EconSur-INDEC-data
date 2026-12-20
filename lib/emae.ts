@@ -165,22 +165,28 @@ export function bucketGrowth(general: B.Values, b: Bucket) {
 export type Seasonal = { sa: Map<string, B.Values>; tc: Map<string, B.Values>; source: Map<string, 'INDEC' | 'X-13'>; failed: string[] };
 const cache = new WeakMap<EmaeData, Promise<Seasonal>>();
 
-async function runX13(values: B.Values, signal?: AbortSignal) {
+export async function runX13(values: B.Values, signal?: AbortSignal) {
   const keys = Array.from(values.keys()).sort((a, b) => a - b);
   let start = keys.length - 1; // tramo continuo más reciente
   while (start > 0 && keys[start - 1] === keys[start] - 1) start--;
-  const used = keys.slice(start, start + 780);
+  const used = keys.slice(start).slice(-780); // X-13 admite hasta 780 observaciones: se conservan las más recientes
   if (used.length < 36) throw new Error('Muy pocas observaciones.');
-  const call = async (days: 'ar' | 'none') => {
+  const call = async (days: 'ar' | 'none', model: 'auto' | 'airline') => {
     const response = await fetch('/api/x13', {
       method: 'POST', signal, headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ freq: 12, start: used[0], values: used.map(t => values.get(t)), config: { ...X13_DEFAULTS, days } })
+      body: JSON.stringify({ freq: 12, start: used[0], values: used.map(t => values.get(t)), config: { ...X13_DEFAULTS, days, model } })
     });
     const payload = await response.json().catch(() => null);
     if (!response.ok || !payload) throw new Error(payload?.error || `Error HTTP ${response.status}`);
     return payload as X13Response;
   };
-  const r = await call('ar').catch(e => { if (signal?.aborted) throw e; return call('none'); });
+  // Si X-13 no converge con la configuración habitual, se reintenta sin calendario y luego con el modelo Aerolínea.
+  let r: X13Response | undefined;
+  let failure: unknown;
+  for (const [days, model] of [['ar', 'auto'], ['none', 'auto'], ['none', 'airline']] as const) {
+    try { r = await call(days, model); break; } catch (e) { if (signal?.aborted) throw e; failure = e; }
+  }
+  if (!r) throw failure;
   const out = (list: number[]) => new Map<number, number>(used.map((t, i) => [t, list[i]]));
   return { sa: out(r.sa), tc: out(r.tc) };
 }
