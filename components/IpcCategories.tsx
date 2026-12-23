@@ -1,5 +1,5 @@
 'use client';
-import { useState } from 'react';
+import { useUrlState } from '@/lib/url-state';
 import { Download, FileSpreadsheet, Info } from 'lucide-react';
 import { useAsync } from '@/lib/hooks';
 import { downloadCsv, downloadExcel } from '@/lib/export';
@@ -30,14 +30,14 @@ const COLORS = ['#257de0', '#f47230', '#00b894', '#f2a600', '#ee7fac', '#008a17'
 
 export default function IpcCategories({ version }: { version: number }) {
   const ds = byId('ipc');
-  const [regionChoice, setRegion] = useState('');
-  const [group, setGroup] = useState<Group>('divisiones');
-  const [lag, setLag] = useState<Lag>(1);
-  const [from, setFrom] = useState('');
-  const [to, setTo] = useState('');
-  const [hidden, setHidden] = useState<string[]>([]);
-  const [mode, setMode] = useState<Period>('month');
-  const [month, setMonth] = useState('');
+  const [regionChoice, setRegion] = useUrlState('ipc.regionChoice', '');
+  const [group, setGroup] = useUrlState<Group>('ipc.group', 'divisiones');
+  const [lag, setLag] = useUrlState<Lag>('ipc.lag', 1);
+  const [from, setFrom] = useUrlState('ipc.from', '');
+  const [to, setTo] = useUrlState('ipc.to', '');
+  const [hidden, setHidden] = useUrlState<string[]>('ipc.hidden', []);
+  const [mode, setMode] = useUrlState<Period>('ipc.mode', 'month');
+  const [month, setMonth] = useUrlState('ipc.month', '');
 
   const options = useAsync(`ipc-cat:options:${version}`, signal => loadOptions(ds, signal));
   const usable = usableRows(options.data?.rows ?? []);

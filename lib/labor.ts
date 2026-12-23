@@ -1,5 +1,6 @@
 // Mercado de trabajo (EPH): carga trimestral por área geográfica, desestacionalización y promedios anuales.
 import { fetchAll, toNumber } from './series';
+import { requestX13 } from './x13-client';
 import { X13_DEFAULTS, type X13Response } from './x13-config';
 import { formatPeriod } from './stats';
 
@@ -59,13 +60,7 @@ export async function adjustQuarterly(values: Quarterly, signal?: AbortSignal): 
   let failure: unknown;
   for (const model of ['auto', 'airline'] as const) {
     try {
-      const response = await fetch('/api/x13', {
-        method: 'POST', signal, headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ freq: 4, start: used[0], values: used.map(t => values.get(t)), config: { ...X13_DEFAULTS, days: 'none', model } })
-      });
-      const payload = await response.json().catch(() => null);
-      if (!response.ok || !payload) throw new Error(payload?.error || `Error HTTP ${response.status} al desestacionalizar.`);
-      r = payload as X13Response;
+      r = await requestX13({ freq: 4, start: used[0], values: used.map(t => values.get(t)!), config: { ...X13_DEFAULTS, days: 'none', model } }, signal);
       break;
     } catch (e) { if (signal?.aborted) throw e; failure = e; }
   }

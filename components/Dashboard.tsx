@@ -1,6 +1,6 @@
 'use client';
-import { useEffect, useState } from 'react';
-import { BarChart3, Database, ExternalLink, FlaskConical, GitCompareArrows, Info, PanelLeftClose, PanelLeftOpen, RefreshCw } from 'lucide-react';
+import { useEffect, useState, useSyncExternalStore } from 'react';
+import { BarChart3, Database, ExternalLink, FlaskConical, GitCompareArrows, Info, PanelLeftClose, PanelLeftOpen, RefreshCw, Link2, TableProperties } from 'lucide-react';
 import { categories, conventionalSigns, datasets } from '@/lib/catalog';
 import MetricCard, { cards } from './MetricCard';
 import Explorer from './Explorer';
@@ -14,21 +14,44 @@ import IccComponents, { ICC_VIEW } from './IccComponents';
 import EmaeContributions, { EMAE_CONTRIB_VIEW } from './EmaeContributions';
 import Compare from './Compare';
 import Lab from './Lab';
+import Summary from './Summary';
+import TradeBalance, { BALANCE_VIEW } from './TradeBalance';
+import TradePrices, { TRADE_PRICES_VIEW } from './TradePrices';
+import ReportTray from './ReportTray';
+import { clearFilters, useUrlState } from '@/lib/url-state';
+import { getFetchedAt, refreshData, subscribeFetchedAt } from '@/lib/series';
 import ThemeSwitch from './ThemeSwitch';
 
-type View = 'series' | 'compare' | 'dictionary' | 'lab';
+type View = 'summary' | 'series' | 'compare' | 'dictionary' | 'lab';
+const NAV = ['vista', 'categoria', 'conjunto'];
 
 const HEADINGS: Record<View, [string, string]> = {
+  summary: ['Tablero de coyuntura', 'Todos los indicadores principales en una sola tabla.'],
   lab: ['Laboratorio de análisis', 'Deflactá, calculá variaciones, construí índices y compará series en dos ejes.'],
   series: ['Explorador de datos', 'Elegí una serie, analizala y descargá las observaciones originales del INDEC.'],
   compare: ['Comparador de series', 'Comparación temporal con base 100 en un período común.'],
   dictionary: ['Catálogo de indicadores', 'Los servicios de la API-INDEC integrados, con sus columnas.']
 };
 
+/** El tablero se arma en el navegador: así los filtros pueden leerse de la dirección al abrir un enlace. */
 export default function Dashboard() {
-  const [view, setView] = useState<View>('series');
-  const [category, setCategory] = useState('Todas');
-  const [selected, setSelected] = useState('ipc');
+  const [mounted, setMounted] = useState(false);
+  useEffect(() => {
+    setMounted(true);
+    // Pegar otro enlace en la misma pestaña solo cambia el "#": se recarga para aplicarlo.
+    const reload = () => location.reload();
+    window.addEventListener('hashchange', reload);
+    return () => window.removeEventListener('hashchange', reload);
+  }, []);
+  return mounted ? <Board /> : <div className="chart-empty">Cargando…</div>;
+}
+
+function Board() {
+  const [view, setView] = useUrlState<View>('vista', 'series');
+  const [category, setCategory] = useUrlState('categoria', 'Todas');
+  const [selected, setSelected] = useUrlState('conjunto', 'ipc');
+  const [copied, setCopied] = useState(false);
+  const fetchedAt = useSyncExternalStore(subscribeFetchedAt, getFetchedAt, () => '');
   const [version, setVersion] = useState(0);
 
   const [hidden, setHidden] = useState(false);
@@ -36,7 +59,7 @@ export default function Dashboard() {
   useEffect(() => {
     try { setHidden(localStorage.getItem('series-ar:menu') === 'oculto'); } catch {}
     // Con la pestaña abierta, vuelve a consultar INDEC cada hora.
-    const timer = setInterval(() => setVersion(v => v + 1), 60 * 60 * 1000);
+    const timer = setInterval(() => { refreshData(false); setVersion(v => v + 1); }, 60 * 60 * 1000);
     return () => clearInterval(timer);
   }, []);
 
@@ -45,15 +68,22 @@ export default function Dashboard() {
     return !h;
   });
 
+  const open = (next: View) => { if (next !== view) { clearFilters(NAV); setView(next); } };
+  const choose = (id: string) => { if (id !== selected) { clearFilters(NAV); setSelected(id); } };
+  const copyLink = async () => {
+    try { await navigator.clipboard.writeText(location.href); setCopied(true); setTimeout(() => setCopied(false), 2000); }
+    catch { window.prompt('Copiá el enlace:', location.href); }
+  };
+
   const ds = datasets.find(d => d.id === selected) ?? datasets[0];
   const trade = TRADE_VIEWS.find(v => v.id === selected);
   // Las vistas derivadas se listan a continuación del conjunto del que salen.
-  const views = [...TRADE_VIEWS, REAL_WAGES_VIEW, IPC_CATEGORIES_VIEW, WHOLESALE_VIEW, EMAE_GROUPS_VIEW, EMAE_CONTRIB_VIEW, LABOR_RATES_VIEW, LABOR_AREAS_VIEW, ICC_VIEW];
+  const views = [BALANCE_VIEW, TRADE_PRICES_VIEW, ...TRADE_VIEWS, REAL_WAGES_VIEW, IPC_CATEGORIES_VIEW, WHOLESALE_VIEW, EMAE_GROUPS_VIEW, EMAE_CONTRIB_VIEW, LABOR_RATES_VIEW, LABOR_AREAS_VIEW, ICC_VIEW];
   const derived = views.find(v => v.id === selected);
   const list: { id: string; title: string; category: string }[] = datasets.flatMap(d => [d, ...views.filter(v => v.base === d.id)]);
   const visible = category === 'Todas' ? list : list.filter(d => d.category === category);
   const nav = (id: View, icon: React.ReactNode, text: string) => (
-    <button className={view === id ? 'nav-item active' : 'nav-item'} onClick={() => setView(id)} aria-label={text}>{icon} {text}</button>
+    <button className={view === id ? 'nav-item active' : 'nav-item'} onClick={() => open(id)} aria-label={text}>{icon} {text}</button>
   );
 
   return (
@@ -61,6 +91,7 @@ export default function Dashboard() {
       <aside className="sidebar">
         <div className="brand"><div className="brand-mark">S<span>AR</span></div><div><strong>Series AR</strong><small>Observatorio económico</small></div></div>
         <div className="side-label">PLATAFORMA</div>
+        {nav('summary', <TableProperties size={17} />, 'Tablero de coyuntura')}
         {nav('series', <BarChart3 size={17} />, 'Panel de indicadores')}
         {nav('dictionary', <Database size={17} />, 'Catálogo estadístico')}
         {nav('compare', <GitCompareArrows size={17} />, 'Comparador')}
@@ -73,6 +104,8 @@ export default function Dashboard() {
         <header className="topbar">
           {hidden && <button className="refresh menu-open" onClick={toggleMenu}><PanelLeftOpen size={14} /> Menú</button>}
           <div className="topbar-title"><div className="eyebrow">ECONSUR · ARGENTINA · DATOS ABIERTOS</div><h1>Observatorio económico</h1><p>Indicadores oficiales para analizar la economía y la sociedad argentinas.</p></div>
+          <button className="refresh" onClick={copyLink}><Link2 size={14} /> {copied ? 'Copiado' : 'Copiar enlace'}</button>
+          <ReportTray />
           <ThemeSwitch />
           <a className="source-link" href="https://api.indec.gob.ar/datasets" target="_blank" rel="noreferrer">Catálogo API-INDEC <ExternalLink size={14} /></a>
         </header>
@@ -80,8 +113,8 @@ export default function Dashboard() {
         {view === 'series' && (
           <>
             <div className="section-head">
-              <div><h2>Últimos datos publicados</h2><p>Último período disponible · variaciones calculadas sobre las series de INDEC.</p></div>
-              <button className="refresh" onClick={() => setVersion(v => v + 1)}><RefreshCw size={14} /> Actualizar</button>
+              <div><h2>Últimos datos publicados</h2><p>Último período disponible · variaciones calculadas sobre las series de INDEC.{fetchedAt && ` Consultado a INDEC el ${new Date(fetchedAt).toLocaleString('es-AR', { dateStyle: 'short', timeStyle: 'short' }).replace(/\.$/, '')}.`}</p></div>
+              <button className="refresh" onClick={() => { refreshData(); setVersion(v => v + 1); }}><RefreshCw size={14} /> Actualizar</button>
             </div>
             <div className="metrics-grid">{cards.map(card => <MetricCard key={card.dataset} card={card} version={version} />)}</div>
           </>
@@ -99,7 +132,7 @@ export default function Dashboard() {
                 <section className="dictionary-category" key={c}>
                   <h3>{c}</h3>
                   {datasets.filter(d => d.category === c).map(d => (
-                    <button className="dictionary-item" key={d.id} onClick={() => { setSelected(d.id); setCategory(c); setView('series'); }}>
+                    <button className="dictionary-item" key={d.id} onClick={() => { clearFilters(NAV); setSelected(d.id); setCategory(c); setView('series'); }}>
                       <strong>{d.title}</strong><span>/{d.endpoint}</span><small title={d.fields.join(', ')}>{d.fields.length} campos · clave primaria de {d.primaryKey.length}</small>
                     </button>
                   ))}
@@ -108,6 +141,7 @@ export default function Dashboard() {
             </div>
           )}
 
+          {view === 'summary' && <Summary version={version} />}
           {view === 'compare' && <Compare version={version} />}
           {view === 'lab' && <Lab version={version} />}
 
@@ -117,7 +151,7 @@ export default function Dashboard() {
                 {categories.map(c => (
                   <button key={c} className={category === c ? 'tab active' : 'tab'} onClick={() => {
                     setCategory(c);
-                    if (c !== 'Todas' && (derived?.category ?? ds.category) !== c) setSelected(datasets.find(d => d.category === c)!.id);
+                    if (c !== 'Todas' && (derived?.category ?? ds.category) !== c) choose(datasets.find(d => d.category === c)!.id);
                   }}>{c}</button>
                 ))}
               </div>
@@ -125,13 +159,15 @@ export default function Dashboard() {
                 <div className="dataset-list">
                   <div className="list-title">CONJUNTOS DE DATOS</div>
                   {visible.map(d => (
-                    <button key={d.id} className={selected === d.id ? 'dataset-item selected' : 'dataset-item'} onClick={() => setSelected(d.id)}>
+                    <button key={d.id} className={selected === d.id ? 'dataset-item selected' : 'dataset-item'} onClick={() => choose(d.id)}>
                       <span className="dataset-name">{d.title}</span><span className="dataset-cat">{d.category}</span>
                     </button>
                   ))}
                 </div>
                 {/* `key` reinicia filtros al cambiar de conjunto. */}
-                {trade ? <TradeBreakdown key={trade.id} view={trade} version={version} />
+                {selected === BALANCE_VIEW.id ? <TradeBalance version={version} />
+                  : selected === TRADE_PRICES_VIEW.id ? <TradePrices version={version} />
+                  : trade ? <TradeBreakdown key={trade.id} view={trade} version={version} />
                   : selected === REAL_WAGES_VIEW.id ? <RealWages version={version} />
                   : selected === IPC_CATEGORIES_VIEW.id ? <IpcCategories version={version} />
                   : selected === WHOLESALE_VIEW.id ? <WholesalePrices version={version} />
@@ -151,7 +187,7 @@ export default function Dashboard() {
           <p>Los valores se presentan en la unidad publicada por el INDEC. Las variaciones calculadas por el tablero son operaciones propias y pueden diferir de los informes técnicos por redondeos o metodología.</p>
           <div className="sign-grid">{Object.entries(conventionalSigns).map(([sign, text]) => <span key={sign}><b>{sign}</b> {text}</span>)}</div>
         </section>
-        <footer>Fuente: elaboración propia con base en datos del <a href="https://api.indec.gob.ar/" target="_blank" rel="noreferrer">Catálogo API-INDEC</a>. Licencia indicada por INDEC: Creative Commons CC BY-SA 4.0. <span>Series AR · EconSur · Versión 7.0</span></footer>
+        <footer>Fuente: elaboración propia con base en datos del <a href="https://api.indec.gob.ar/" target="_blank" rel="noreferrer">Catálogo API-INDEC</a>. Licencia indicada por INDEC: Creative Commons CC BY-SA 4.0. <span>Series AR · EconSur · Versión 8.0</span></footer>
       </section>
     </main>
   );

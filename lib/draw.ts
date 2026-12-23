@@ -6,7 +6,7 @@ export type Palette = { bg: string; text: string; axis: string; grid: string };
 export const EXPORT_PALETTE: Palette = { bg: '#ffffff', text: '#000000', axis: '#000000', grid: '#d9d9d9' };
 export const SOURCE = 'Fuente: EconSur en base a INDEC';
 
-export type DrawOptions = { width: number; height: number; font: number; palette: Palette; labels: string[]; model: Model; connect?: boolean; hover?: number };
+export type DrawOptions = { width: number; height: number; font: number; palette: Palette; labels: string[]; model: Model; connect?: boolean; hover?: number; categorical?: boolean };
 
 const number = new Intl.NumberFormat('es-AR', { maximumFractionDigits: 2 });
 const compact = new Intl.NumberFormat('es-AR', { notation: 'compact', maximumFractionDigits: 1 });
@@ -51,11 +51,18 @@ export function drawChart(ctx: CanvasRenderingContext2D, o: DrawOptions) {
 
   // Márgenes según el ancho de los valores de cada eje.
   const axisWidth = (a: Axis) => (axes[a] ? Math.max(...axes[a]!.ticks.map(t => ctx.measureText(formatTick(t)).width)) + font * 1.1 : font);
-  const left = margin + (axes.left ? axisWidth('left') : font);
+  let left = margin + (axes.left ? axisWidth('left') : font);
   const right = width - margin - (axes.right ? axisWidth('right') : font);
   const top = margin + font * 1.8;
-  const bottom = height - margin - sourceHeight - legendHeight - font * 2.2;
   const n = labels.length;
+  // Nombres que no entran derechos se inclinan 45°: así se rotulan todos.
+  const names = o.categorical ? labels.map(l => fit(l, font * 13)) : labels;
+  const widest = Math.max(0, ...names.map(l => ctx.measureText(l).width));
+  const tilted = !!o.categorical && widest > ((right - left) / Math.max(1, n)) * 0.95;
+  const slant = Math.SQRT1_2;
+  if (tilted) left = Math.max(left, margin + ctx.measureText(names[0]).width * slant - (right - left) / n / 2);
+  const drop = tilted ? widest * slant : 0;
+  const bottom = height - margin - sourceHeight - legendHeight - font * 2.2 - drop;
   const hasBars = items.some(i => isBar(i.type));
   const band = (right - left) / Math.max(1, hasBars ? n : n - 1);
   const xOf = (i: number) => (n === 1 ? (left + right) / 2 : left + (hasBars ? i + 0.5 : i) * band);
@@ -139,20 +146,29 @@ export function drawChart(ctx: CanvasRenderingContext2D, o: DrawOptions) {
     ctx.fillText(fit(axis.unit, (right - left) / 2 - font), a === 'left' ? margin : width - margin, margin + font * 0.4);
   }
 
-  // Fechas: se anclan en el último período y no se superponen.
-  if (n) {
-    const widest = Math.max(...labels.map(l => ctx.measureText(l).width));
-    const step = Math.max(1, Math.ceil((widest + font * 1.2) / Math.max(1, (right - left) / Math.max(1, n - 1))));
+  // Fechas: se anclan en el último período y no se superponen. Los nombres se escriben todos.
+  if (n && tilted) {
+    names.forEach((label, i) => {
+      line(xOf(i), bottom, xOf(i), bottom + font * 0.35);
+      ctx.save();
+      ctx.translate(xOf(i) + font * 0.3, bottom + font * 0.9);
+      ctx.rotate(-Math.PI / 4);
+      ctx.textAlign = 'right';
+      ctx.fillText(label, 0, 0);
+      ctx.restore();
+    });
+  } else if (n) {
+    const step = o.categorical ? 1 : Math.max(1, Math.ceil((widest + font * 1.2) / Math.max(1, (right - left) / Math.max(1, n - 1))));
     ctx.textAlign = 'center';
     for (let i = n - 1; i >= 0; i -= step) {
       line(xOf(i), bottom, xOf(i), bottom + font * 0.35);
-      const half = ctx.measureText(labels[i]).width / 2;
-      ctx.fillText(labels[i], Math.min(width - half - 2, Math.max(half + 2, xOf(i))), bottom + font * 1.15);
+      const half = ctx.measureText(names[i]).width / 2;
+      ctx.fillText(names[i], Math.min(width - half - 2, Math.max(half + 2, xOf(i))), bottom + font * 1.15);
     }
   }
 
   // Leyenda.
-  const legendTop = bottom + font * 2.5;
+  const legendTop = bottom + font * 2.5 + drop;
   ctx.textAlign = 'left';
   for (const { item, x: lx, row: r } of rows) {
     const px = margin + lx;

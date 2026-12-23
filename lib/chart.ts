@@ -45,7 +45,8 @@ export function niceScale(min: number, max: number, count = 5) {
   return { min: low, max: high, ticks };
 }
 
-export function buildModel(series: ChartSeries[], styles: Record<string, ChartStyle>): Model {
+/** `align`: misma escala en los dos ejes (series en % y p.p.), para que el cero coincida. */
+export function buildModel(series: ChartSeries[], styles: Record<string, ChartStyle>, { align = false } = {}): Model {
   const warnings: string[] = [];
   const items: Item[] = series.map(s => {
     const style = styles[s.key] ?? { type: 'line', label: false };
@@ -81,14 +82,18 @@ export function buildModel(series: ChartSeries[], styles: Record<string, ChartSt
   }
 
   const axes: Model['axes'] = {};
+  const extent = (own: Item[]) => {
+    const values = own.flatMap(i => [...i.to, ...(isStack(i.type) ? i.from : [])]).filter((v): v is number => v !== null);
+    if (own.some(i => isBar(i.type) || isArea(i.type))) values.push(0);
+    return values;
+  };
+  const shared = align ? extent(items) : null;
   for (const axis of ['left', 'right'] as const) {
     const own = items.filter(i => i.axis === axis);
     if (!own.length) continue;
     const percent = own.every(i => isPercent(i.type));
     if (!percent && own.some(i => isPercent(i.type))) warnings.push('Un eje combina participaciones (100%) con valores: pasá las otras series al otro eje.');
-    const zero = own.some(i => isBar(i.type) || isArea(i.type));
-    const values = own.flatMap(i => [...i.to, ...(isStack(i.type) ? i.from : [])]).filter((v): v is number => v !== null);
-    if (zero) values.push(0);
+    const values = shared ?? extent(own);
     const units = Array.from(new Set(own.map(i => (isPercent(i.type) ? '%' : i.unit))));
     const scale = percent ? { min: 0, max: 100, ticks: [0, 20, 40, 60, 80, 100] } : niceScale(values.length ? Math.min(...values) : 0, values.length ? Math.max(...values) : 1);
     axes[axis] = { ...scale, unit: units.join(' / ') };

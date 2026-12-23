@@ -1,5 +1,5 @@
 'use client';
-import { useState } from 'react';
+import { useUrlState } from '@/lib/url-state';
 import Chart from './Chart';
 import BarChart from './BarChart';
 import { useAsync } from '@/lib/hooks';
@@ -27,11 +27,11 @@ const defaultArea = (labor: Labor) => labor.areas.find(a => /total/i.test(a)) ??
 export function LaborRates({ version }: { version: number }) {
   const data = useAsync(`labor:${version}`, signal => loadLabor(signal));
   const labor = data.data;
-  const [area, setArea] = useState('');
-  const [kind, setKind] = useState<'original' | 'sa'>('sa');
-  const [freq, setFreq] = useState<'q' | 'y' | 'q_pct' | 'yoy_pct' | 'y_pct'>('q');
-  const [fromT, setFrom] = useState<number | null>(null);
-  const [toT, setTo] = useState<number | null>(null);
+  const [area, setArea] = useUrlState('lab.area', '');
+  const [kind, setKind] = useUrlState<'original' | 'sa'>('lab.kind', 'sa');
+  const [freq, setFreq] = useUrlState<'q' | 'y' | 'q_pp' | 'yoy_pp' | 'y_pp' | 'q_pct' | 'yoy_pct' | 'y_pct'>('lab.freq', 'q');
+  const [fromT, setFrom] = useUrlState<number | null>('lab.fromT', null);
+  const [toT, setTo] = useUrlState<number | null>('lab.toT', null);
 
   const current = labor ? (labor.areas.includes(area) ? area : defaultArea(labor)) : '';
   const adjusted = useAsync(labor && kind === 'sa' ? `labor-sa:${version}:${current}:${labor.last}` : '', async signal => {
@@ -52,21 +52,25 @@ export function LaborRates({ version }: { version: number }) {
     const pick = (m: Measure) => (kind === 'sa' ? adjusted.data?.get(m) : labor.data.get(current)?.get(m));
     // Desocupación en el eje derecho; actividad y empleo en el izquierdo.
     const axisOf = (m: Measure) => (m === 'tasa_de_desocupacion' ? 'right' as const : 'left' as const);
-    const pct = (a: number | undefined, b: number | undefined) => (a === undefined || b === undefined || !b ? null : (a / b - 1) * 100);
+    // Puntos porcentuales: diferencia de tasas. "%": cambio relativo de la tasa.
+    const points = freq.endsWith('_pp');
+    const change = (a: number | undefined, b: number | undefined) => (a === undefined || b === undefined || (!points && !b) ? null : points ? a - b : (a / b - 1) * 100);
+    const changeUnit = points ? 'p.p.' : 'variación %';
     const make = (m: Measure, i: number, values: (number | null)[], unit: string): ChartSeries => ({ key: m, name: MEASURES[m], color: COLORS[i], axis: axisOf(m), unit, values });
-    if (freq === 'q' || freq === 'q_pct' || freq === 'yoy_pct') {
-      const lag = freq === 'q_pct' ? 1 : 4;
+    if (freq.startsWith('q') || freq.startsWith('yoy')) {
+      const lag = freq.startsWith('q_') ? 1 : 4;
       labels = quarters.map(quarterLabel);
-      series = RATES.map((m, i) => make(m, i, quarters.map(t => (freq === 'q' ? pick(m)?.get(t) ?? null : pct(pick(m)?.get(t), pick(m)?.get(t - lag)))), freq === 'q' ? '%' : 'variación %'));
+      series = RATES.map((m, i) => make(m, i, quarters.map(t => (freq === 'q' ? pick(m)?.get(t) ?? null : change(pick(m)?.get(t), pick(m)?.get(t - lag)))), freq === 'q' ? '%' : changeUnit));
     } else {
       // Años completos; para la variación anual se pide también el año anterior completo.
-      const margin = freq === 'y_pct' ? 4 : 0;
+      const annualChange = freq === 'y_pct' || freq === 'y_pp';
+      const margin = annualChange ? 4 : 0;
       const means = RATES.map(m => (pick(m) ? annualMean(pick(m)!, from - margin, to) : new Map<number, number>()));
       const firstYear = Math.ceil(from / 4);
       const years = Array.from(new Set(means.flatMap(a => Array.from(a.keys())))).filter(y => y >= firstYear).sort((x, y) => x - y);
       labels = years.map(String);
-      series = RATES.map((m, i) => make(m, i, years.map(y => (freq === 'y' ? means[i].get(y) ?? null : pct(means[i].get(y), means[i].get(y - 1)))), freq === 'y' ? '%' : 'variación %'));
-      if (freq === 'y_pct') { const keep = years.map((_, j) => series.some(x => x.values[j] !== null)); labels = labels.filter((_, j) => keep[j]); series = series.map(x => ({ ...x, values: x.values.filter((_, j) => keep[j]) })); }
+      series = RATES.map((m, i) => make(m, i, years.map(y => (freq === 'y' ? means[i].get(y) ?? null : change(means[i].get(y), means[i].get(y - 1)))), freq === 'y' ? '%' : changeUnit));
+      if (annualChange) { const keep = years.map((_, j) => series.some(x => x.values[j] !== null)); labels = labels.filter((_, j) => keep[j]); series = series.map(x => ({ ...x, values: x.values.filter((_, j) => keep[j]) })); }
     }
   }
   const waiting = kind === 'sa' && !adjusted.data && !error;
@@ -97,6 +101,9 @@ export function LaborRates({ version }: { version: number }) {
               <select value={freq} onChange={e => setFreq(e.target.value as typeof freq)}>
                 <option value="q">Trimestral (nivel)</option>
                 <option value="y">Anual (promedio de los 4 trimestres)</option>
+                <option value="q_pp">Cambio trimestral en p.p. (vs. trimestre anterior)</option>
+                <option value="yoy_pp">Cambio anual en p.p. (vs. mismo trimestre del año anterior)</option>
+                <option value="y_pp">Cambio anual en p.p. (promedio anual vs. año anterior)</option>
                 <option value="q_pct">Variación trimestral % (vs. trimestre anterior)</option>
                 <option value="yoy_pct">Variación anual % (vs. mismo trimestre del año anterior)</option>
                 <option value="y_pct">Variación anual % (promedio anual vs. año anterior)</option>
@@ -118,11 +125,11 @@ export function LaborRates({ version }: { version: number }) {
 export function LaborAreas({ version }: { version: number }) {
   const data = useAsync(`labor:${version}`, signal => loadLabor(signal));
   const labor = data.data;
-  const [measure, setMeasure] = useState<Measure>('tasa_de_desocupacion');
-  const [picked, setPicked] = useState<string[] | null>(null);
-  const [fromT, setFrom] = useState<number | null>(null);
-  const [toT, setTo] = useState<number | null>(null);
-  const [barT, setBar] = useState<number | null>(null);
+  const [measure, setMeasure] = useUrlState<Measure>('lab.measure', 'tasa_de_desocupacion');
+  const [picked, setPicked] = useUrlState<string[] | null>('lab.picked', null);
+  const [fromT, setFrom] = useUrlState<number | null>('lab2.fromT', null);
+  const [toT, setTo] = useUrlState<number | null>('lab2.toT', null);
+  const [barT, setBar] = useUrlState<number | null>('lab.barT', null);
 
   const chosen = labor ? (picked ?? labor.areas.filter(a => /total/i.test(a)).concat(labor.areas.filter(a => !/total/i.test(a))).slice(0, 4)) : [];
   const from = labor ? Math.max(labor.first, fromT ?? labor.first) : 0;
@@ -161,7 +168,7 @@ export function LaborAreas({ version }: { version: number }) {
             <Quarters labor={labor} label="Hasta" value={to} onChange={setTo} />
           </div>
           <div className="emae-picks">
-            <style>{'.emae-picks{display:flex;flex-wrap:wrap;gap:6px 16px;margin:0 0 12px;font-size:10px}.emae-picks .check{display:flex;align-items:center;gap:5px}.many-series .chart-series{max-height:104px;overflow-y:auto}'}</style>
+            <style>{'.emae-picks{display:flex;flex-wrap:wrap;gap:6px 16px;margin:0 0 12px;font-size:11px}.emae-picks .check{display:flex;align-items:center;gap:5px}.many-series .chart-series{max-height:104px;overflow-y:auto}'}</style>
             {labor.areas.map(a => (
               <label className="check" key={a}><input type="checkbox" checked={chosen.includes(a)} disabled={!chosen.includes(a) && chosen.length >= 8} onChange={() => toggle(a)} /> {a}</label>
             ))}

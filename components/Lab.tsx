@@ -7,6 +7,7 @@ import { downloadCsv, downloadExcel, downloadFullDataset } from '@/lib/export';
 import { byId, fmt, type Row } from '@/lib/series';
 import * as S from '@/lib/stats';
 import { calcLabel, canDeflate, loadCpi, loadRaw, loadX13, transform, type Calc, type Loaded, type Settings, type Spec } from '@/lib/analysis';
+import { readUrl, writeUrl } from '@/lib/url-state';
 import SeriesPicker from './SeriesPicker';
 import Chart from './Chart';
 import type { ChartStyle } from '@/lib/chart';
@@ -43,7 +44,8 @@ const PRESETS: { name: string; build: () => Saved['specs'] }[] = [
 function restore(): Saved {
   const empty = { specs: [], settings: DEFAULT_SETTINGS, from: '', to: '' };
   try {
-    const saved = JSON.parse(localStorage.getItem(STORAGE) ?? 'null');
+    // Un enlace compartido tiene prioridad sobre lo guardado en este navegador.
+    const saved = readUrl<Saved>('analisis') ?? JSON.parse(localStorage.getItem(STORAGE) ?? 'null');
     if (!saved?.specs) return empty;
     return { ...empty, ...saved, specs: saved.specs.filter((s: Spec) => datasets.some(d => d.id === s.dataset)) };
   } catch {
@@ -55,7 +57,9 @@ export default function Lab({ version }: { version: number }) {
   const [state, setState] = useState<Saved | null>(null);
   useEffect(() => setState(restore()), []);
   useEffect(() => {
-    if (state) try { localStorage.setItem(STORAGE, JSON.stringify(state)); } catch {}
+    if (!state) return;
+    try { localStorage.setItem(STORAGE, JSON.stringify(state)); } catch {}
+    writeUrl('analisis', state);
   }, [state]);
   return state ? <Workbench state={state} setState={setState} version={version} /> : null;
 }

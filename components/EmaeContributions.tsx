@@ -1,5 +1,5 @@
 'use client';
-import { useState } from 'react';
+import { useUrlState } from '@/lib/url-state';
 import Chart from './Chart';
 import { useAsync } from '@/lib/hooks';
 import * as B from '@/lib/breakdown';
@@ -10,11 +10,12 @@ export const EMAE_CONTRIB_VIEW = { id: 'emae-aportes', base: 'emae-sectores', ca
 
 export default function EmaeContributions({ version }: { version: number }) {
   const data = useAsync(`emae-contrib:${version}`, signal => loadEmae(signal));
-  const [fromText, setFrom] = useState('');
-  const [toText, setTo] = useState('');
-  const [freq, setFreq] = useState<Freq>('m_yoy');
-  const [line, setLine] = useState(true);
-  const [styles, setStyles] = useState<Record<string, ChartStyle>>({});
+  const [fromText, setFrom] = useUrlState('apo.fromText', '');
+  const [toText, setTo] = useUrlState('apo.toText', '');
+  const [freq, setFreq] = useUrlState<Freq>('apo.freq', 'm_yoy');
+  const [line, setLine] = useUrlState('apo.line', true);
+  const [rest, setRest] = useUrlState('apo.rest', false);
+  const [styles, setStyles] = useUrlState<Record<string, ChartStyle>>('apo.styles', {});
 
   const d = data.data;
   const to = d ? (toText ? B.monthIndex(toText) : d.last) : 0;
@@ -31,6 +32,11 @@ export default function EmaeContributions({ version }: { version: number }) {
       const v = d.sectors.get(s.code);
       series.push({ key: s.code, name: `${s.code}. ${s.name}`, color: sectorColor(s.code), axis: 'left', unit: 'p.p.', values: list.map(b => (v ? bucketContribution(v, d.total, s.weight, b) : null)) });
     }
+    if (rest) series.push({ key: 'rest', name: 'Resto: impuestos netos de subsidios y ajustes', color: '#b9c0c9', axis: 'left', unit: 'p.p.', values: list.map((b, i) => {
+      const growth = bucketGrowth(d.total, b);
+      const parts = series.filter(s => s.key !== 'rest').map(s => s.values[i]);
+      return growth === null || parts.some(v => v === null) ? null : growth - parts.reduce<number>((a, v) => a + v!, 0);
+    }) });
     if (line) series.push({ key: 'emae', name: 'EMAE original (variación %)', color: TOTAL_COLOR, axis: 'right', unit: '%', values: list.map(b => bucketGrowth(d.total, b)) });
     if (!list.length) note = 'No hay períodos completos dentro del rango elegido.';
     const empty = B.EMAE_SECTORS.filter(s => !d.sectors.get(s.code)).map(s => s.name);
@@ -57,16 +63,17 @@ export default function EmaeContributions({ version }: { version: number }) {
               <select value={freq} onChange={e => setFreq(e.target.value as Freq)}>{Object.entries(FREQS).map(([v, t]) => <option key={v} value={v}>{t}</option>)}</select>
             </label>
             <label className="check"><input type="checkbox" checked={line} onChange={e => setLine(e.target.checked)} /> Graficar EMAE original (eje derecho)</label>
+            <label className="check"><input type="checkbox" checked={rest} onChange={e => setRest(e.target.checked)} /> Mostrar el resto (las columnas suman la variación del EMAE)</label>
           </div>
         )}
         {note && <div className="notice">{note}</div>}
         {labels.length ? (
           <div className="many-series">
             <style>{'.many-series .chart-series{max-height:104px;overflow-y:auto}'}</style>
-            <Chart name={`econsur-emae-aportes-${freq}`} labels={labels} series={series} height={420} styles={current} onStyle={(key, style) => setStyles(s => ({ ...s, [key]: style }))} />
+            <Chart alignAxes name={`econsur-emae-aportes-${freq}`} labels={labels} series={series} height={420} styles={current} onStyle={(key, style) => setStyles(s => ({ ...s, [key]: style }))} />
           </div>
         ) : !error && <div className="chart-empty">{data.loading ? 'Calculando aportes…' : ''}</div>}
-        <p className="catalog-note">Aporte = ponderación del sector × variación de su índice ÷ índice general del período de comparación (ponderaciones 2004, Metodología N° 20 de INDEC). La suma de los aportes difiere de la variación del EMAE por los impuestos netos de subsidios (excluidos) y por el encadenamiento. Serie original.</p>
+        <p className="catalog-note">Aporte = ponderación del sector × variación de su índice ÷ índice general del período de comparación (ponderaciones 2004, Metodología N° 20 de INDEC). La suma de los aportes sectoriales difiere de la variación del EMAE por los impuestos netos de subsidios y diferencias de cálculo (el “resto”). Los dos ejes usan la misma escala. Serie original.</p>
       </div>
     </div>
   );

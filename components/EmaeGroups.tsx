@@ -1,5 +1,5 @@
 'use client';
-import { useState } from 'react';
+import { useUrlState } from '@/lib/url-state';
 import Chart from './Chart';
 import PeriodRange, { rangeError, resolveRange } from './PeriodRange';
 import { useAsync } from '@/lib/hooks';
@@ -12,13 +12,13 @@ export const EMAE_GROUPS_VIEW = { id: 'emae-ganadores-perdedores', base: 'emae-s
 
 export default function EmaeGroups({ version }: { version: number }) {
   const data = useAsync(`emae-groups:${version}`, signal => loadEmae(signal));
-  const [fromText, setFrom] = useState('');
-  const [toText, setTo] = useState('');
-  const [mode, setMode] = useState<B.Mode>('yoy');
-  const [k, setK] = useState(0.5);
-  const [withTotal, setWithTotal] = useState(true);
-  const [useSa, setUseSa] = useState(true);
-  const [noAgro, setNoAgro] = useState(false);
+  const [fromText, setFrom] = useUrlState('emg.fromText', '');
+  const [toText, setTo] = useUrlState('emg.toText', '');
+  const [mode, setMode] = useUrlState<B.Mode>('emg.mode', 'yoy');
+  const [k, setK] = useUrlState('emg.k', 0.5);
+  const [withTotal, setWithTotal] = useUrlState('emg.withTotal', true);
+  const [useSa, setUseSa] = useUrlState('emg.useSa', true);
+  const [noAgro, setNoAgro] = useUrlState('emg.noAgro', false);
 
   const d = data.data;
   const seasonal = useAsync(d && useSa ? `emae-sa:${version}:${d.last}` : '', signal => loadSeasonal(d!, signal));

@@ -1,5 +1,5 @@
 'use client';
-import { useState } from 'react';
+import { useUrlState } from '@/lib/url-state';
 import { Download, FileSpreadsheet, Info } from 'lucide-react';
 import { headlineCpi } from '@/lib/analysis';
 import { useAsync } from '@/lib/hooks';
@@ -17,8 +17,12 @@ const DEFAULT_WAGES = ['nivel general', 'sector privado registrado', 'sector pub
 const SOURCES = [
   { id: 'ipc', title: 'Precios al consumidor (IPC)' },
   { id: 'sipm', title: 'Precios mayoristas (SIPM)' },
-  { id: 'icc', title: 'Costo de la construcción (ICC)' }
+  { id: 'icc', title: 'Costo de la construcción (ICC)' },
+  { id: 'canastas', title: 'Canasta básica total (poder de compra)' },
+  { id: 'crianza', title: 'Canasta de crianza (poder de compra)' }
 ];
+// Las canastas están en pesos: el cociente muestra cuántas compra el salario.
+const BASKETS = ['canastas', 'crianza'];
 
 /** Solo filas publicadas como número índice: una variación no sirve para deflactar. */
 function onlyIndexes(options: Options): Options {
@@ -46,12 +50,13 @@ const fromInput = (value: string) => S.parsePeriod(value.replace('-', ''))?.t;
 const signed = (v: number | null | undefined) => (v === null || v === undefined ? '—' : `${v > 0 ? '+' : ''}${fmt(v)}%`);
 
 export default function RealWages({ version }: { version: number }) {
-  const [picked, setPicked] = useState<string[] | null>(null);
-  const [source, setSource] = useState('ipc');
-  const [chosen, setChosen] = useState<Selection>({});
-  const [from, setFrom] = useState('');
-  const [to, setTo] = useState('');
-  const [base, setBase] = useState('');
+  const [picked, setPicked] = useUrlState<string[] | null>('sal.picked', null);
+  const [source, setSource] = useUrlState('sal.source', 'ipc');
+  const [chosen, setChosen] = useUrlState<Selection>('sal.chosen', {});
+  const [tramo, setTramo] = useUrlState('sal.tramo', '');
+  const [from, setFrom] = useUrlState('sal.from', '');
+  const [to, setTo] = useUrlState('sal.to', '');
+  const [base, setBase] = useUrlState('sal.base', '');
 
   const wages = byId('salarios');
   const wageOptions = useAsync(`real:wages:${version}`, signal => loadOptions(wages, signal));
@@ -61,30 +66,37 @@ export default function RealWages({ version }: { version: number }) {
   const selected = choices.filter(c => ids.includes(c.id));
   const toggle = (id: string) => setPicked(ids.includes(id) ? ids.filter(x => x !== id) : ids.length < MAX ? [...ids, id] : ids);
 
+  const basket = BASKETS.includes(source);
   const priceDs = byId(source);
-  const priceOptions = useAsync(`real:prices:${source}:${version}`, async signal => onlyIndexes(await loadOptions(priceDs, signal)));
+  const measure = priceDs.measures.find(m => m.field === tramo) ?? priceDs.measures[0];
+  const priceOptions = useAsync(`real:prices:${source}:${version}`, async signal => {
+    const options = await loadOptions(priceDs, signal);
+    return basket ? options : onlyIndexes(options);
+  });
   let resolved: ReturnType<typeof resolveSelection> | undefined;
   let priceError = priceOptions.error;
   if (priceOptions.data) {
-    if (!priceOptions.data.rows.length) priceError = 'INDEC no publica series en número índice para esta fuente.';
+    if (!basket && !priceOptions.data.rows.length) priceError = 'INDEC no publica series en número índice para esta fuente.';
     else {
       // El IPC arranca siempre en Nacional · Nivel general; después manda lo que elija el usuario.
       let initial: Selection = {};
       if (source === 'ipc') try { initial = headlineCpi(priceOptions.data); } catch (e) {
         if (!Object.keys(chosen).length) priceError = (e as Error).message;
       }
-      if (!priceError) resolved = resolveSelection(priceDs, priceOptions.data, { ...initial, ...chosen });
+      if (source === 'canastas') initial = {};
+      if (!priceError) resolved = resolveSelection(priceDs, priceOptions.data, { ...initial, ...chosen },
+        source === 'canastas' ? { descripcion: [/canasta basica total/] } : {});
     }
   }
   // La consulta fija también el tipo de indicador (número índice), aunque no se muestre como filtro.
   const priceRow = resolved && priceOptions.data!.rows.find(r => Object.entries(resolved!.selection).every(([d, v]) => String(r[d]) === v));
-  const priceQuery = priceRow && {
+  const priceQuery = source === 'crianza' ? {} : priceRow && {
     ...resolved!.selection,
     ...Object.fromEntries(['tipo_de_indicador', 'tipo_de_indicador_descripcion'].filter(d => priceRow[d] != null).map(d => [d, String(priceRow[d])]))
   };
   const priceKey = priceQuery ? JSON.stringify(priceQuery) : '';
-  const prices = useAsync(priceQuery ? `real:deflator:${source}:${version}:${priceKey}` : '', async signal => {
-    const series = await loadSeries(priceDs, priceQuery!, priceDs.measures[0], signal);
+  const prices = useAsync(priceQuery ? `real:deflator:${source}:${version}:${priceKey}:${measure.field}` : '', async signal => {
+    const series = await loadSeries(priceDs, priceQuery!, measure, signal);
     if (series.duplicated) throw new Error('El índice elegido devuelve varios valores por período. Precisá los filtros.');
     return S.toSeries(series.points);
   });
@@ -130,7 +142,7 @@ export default function RealWages({ version }: { version: number }) {
     };
   });
 
-  const deflator = priceRow ? ['indicador', 'region', 'descripcion']
+  const deflator = source === 'crianza' ? measure.label : priceRow ? ['indicador', 'region', 'descripcion']
     .filter(d => priceRow[d] != null && !(d === 'indicador' && source === 'ipc')).map(d => String(priceRow[d])).join(' · ') : '';
   const sourceName = SOURCES.find(s => s.id === source)!.title;
   const error = wageOptions.error || priceError || nominal.error || prices.error;
@@ -177,6 +189,11 @@ export default function RealWages({ version }: { version: number }) {
             </select>
           </label>
         ))}
+        {source === 'crianza' && (
+          <label className="dim">Tramo de edad
+            <select value={measure.field} onChange={e => setTramo(e.target.value)}>{priceDs.measures.map(m => <option key={m.field} value={m.field}>{m.label}</option>)}</select>
+          </label>
+        )}
         {priceOptions.loading && <span className="updated">Cargando índices disponibles…</span>}
       </div>
 
@@ -199,7 +216,7 @@ export default function RealWages({ version }: { version: number }) {
 
       <div className="chart-card">
         <div className="chart-head">
-          <div><strong>Salarios reales{baseText && ` (${baseText} = 100)`}</strong><small>{deflator && `Deflactado por ${sourceName}: ${deflator}`}</small></div>
+          <div><strong>Salarios reales{baseText && ` (${baseText} = 100)`}</strong><small>{deflator && `Deflactado por ${sourceName}: ${deflator}`}{basket && ' · Índice de salarios nacional frente a una canasta que INDEC valoriza para el GBA'}</small></div>
         </div>
         {!ids.length && !wageOptions.loading ? <div className="chart-empty">Elegí al menos una serie de salarios.</div>
           : indexed.length && months.length ? (

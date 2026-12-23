@@ -1,0 +1,67 @@
+import { describe, expect, it } from 'vitest';
+import * as S from '../lib/stats';
+import { contribution, variation } from '../lib/breakdown';
+import { buildModel, type ChartSeries } from '../lib/chart';
+import { accumulate, unitValue } from '../lib/flows';
+import { balanceByPartner } from '../lib/trade';
+import { classify } from '../lib/emae';
+import { workingDays } from '../lib/dias-habiles';
+
+const series = (values: number[], start = S.indexOf(2024, 1, 12)): S.TimeSeries => ({ freq: 12, values: new Map(values.map((v, i) => [start + i, v])) });
+
+describe('transformaciones', () => {
+  it('variación y acumulada contra diciembre', () => {
+    const s = series([100, 110, 121], S.indexOf(2024, 12, 12));
+    expect([...S.percentChange(s, 1).values.values()].map(v => +v.toFixed(6))).toEqual([10, 10]);
+    expect(S.sinceDecember(s).values.get(S.indexOf(2025, 2, 12))).toBeCloseTo(21);
+  });
+  it('deflacta a precios del mes base', () => {
+    const real = S.deflate(series([100, 120]), series([50, 60]), S.indexOf(2024, 2, 12));
+    expect([...real.values.values()]).toEqual([120, 120]);
+  });
+  it('base 100 y frecuencia trimestral solo con períodos completos', () => {
+    expect(S.rebase(series([50, 75]), [S.indexOf(2024, 1, 12)]).values.get(S.indexOf(2024, 2, 12))).toBe(150);
+    expect([...S.toFrequency(series([1, 2, 3, 4]), 4, 'sum').values.values()]).toEqual([6]);
+  });
+});
+
+describe('EMAE', () => {
+  const sector = new Map([[0, 100], [12, 110]]);
+  const general = new Map([[0, 100], [12, 105]]);
+  it('aporte = ponderación × cambio del sector / general de la base', () => {
+    expect(contribution(sector, general, 20, 12, 12, 'yoy')).toBeCloseTo(2);
+    expect(variation(general, 12, 12, 'yoy')).toBeCloseTo(5);
+  });
+  it('clasifica ganadores y perdedores', () => {
+    const r = classify([10, 0, -10].map((growth, i) => ({ code: String(i), name: String(i), growth })), 0.5);
+    expect(r.items.map(i => i.group)).toEqual(['winners', 'average', 'losers']);
+  });
+});
+
+describe('gráficos', () => {
+  const s = (key: string, axis: 'left' | 'right', values: number[]): ChartSeries => ({ key, name: key, color: '#000', axis, unit: '%', values });
+  const styles = { a: { type: 'barStacked' as const, label: false }, b: { type: 'markers' as const, label: false } };
+  it('con ejes alineados el cero coincide', () => {
+    const m = buildModel([s('a', 'left', [6, -1]), s('b', 'right', [3.5, 4.8])], styles, { align: true });
+    expect(m.axes.right).toMatchObject({ min: m.axes.left!.min, max: m.axes.left!.max });
+  });
+  it('sin alinear, cada eje tiene su escala', () => {
+    const m = buildModel([s('a', 'left', [6, -1]), s('b', 'right', [3.5, 4.8])], styles);
+    expect(m.axes.right!.min).not.toBe(m.axes.left!.min);
+  });
+});
+
+describe('comercio exterior', () => {
+  const v = new Map([[24000, 10], [24001, 20]]);
+  it('acumula y no completa meses faltantes', () => {
+    expect(accumulate(v, 24001, 'ytd')).toBe(30);
+    expect(accumulate(v, 24001, 'year12')).toBeNull();
+    expect(unitValue(v, new Map([[24000, 2], [24001, 3]]), 24001, 'ytd')).toBe(6);
+  });
+  it('saldo por país, ordenado', () => {
+    const r = balanceByPartner([{ code: 'a', total: 5, suppressed: 0 }], [{ code: 'a', total: 8, suppressed: 0 }, { code: 'b', total: 1, suppressed: 0 }]);
+    expect(r.map(x => [x.code, x.balance])).toEqual([['b', -1], ['a', -3]]);
+  });
+});
+
+it('días hábiles: enero de 2024', () => expect(workingDays(2024 * 12)).toBe(22));

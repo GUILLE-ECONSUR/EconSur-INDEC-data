@@ -1,5 +1,5 @@
 'use client';
-import { useState } from 'react';
+import { useUrlState } from '@/lib/url-state';
 import BarChart from './BarChart';
 import PeriodRange, { rangeError, resolveRange } from './PeriodRange';
 import * as B from '@/lib/breakdown';
@@ -15,10 +15,10 @@ const choose = (values: string[], chosen: string, preference: RegExp) =>
 
 /** Todos los componentes del índice de producción industrial (manufacturero o minero). */
 export default function IpiComponents({ ds, version }: { ds: Dataset; version: number }) {
-  const [chosen, setChosen] = useState<Record<string, string>>({});
-  const [fromText, setFrom] = useState('');
-  const [toText, setTo] = useState('');
-  const [mode, setMode] = useState<B.Mode>('yoy');
+  const [chosen, setChosen] = useUrlState<Record<string, string>>('ipi.chosen', {});
+  const [fromText, setFrom] = useUrlState('ipi.fromText', '');
+  const [toText, setTo] = useUrlState('ipi.toText', '');
+  const [mode, setMode] = useUrlState<B.Mode>('ipi.mode', 'yoy');
   const codes = ds.fields.filter(f => /^codigo/i.test(f));
 
   const options = useAsync(`ipi-options:${ds.id}:${version}`, signal => loadOptions(ds, signal));

@@ -1,9 +1,11 @@
 'use client';
 import { useEffect, useRef, useState } from 'react';
-import { ImageDown } from 'lucide-react';
+import { FilePlus2, ImageDown } from 'lucide-react';
 import { buildModel, CHART_TYPES, type ChartSeries, type ChartStyle, type ChartType } from '@/lib/chart';
 import { drawChart, formatValue, type Palette } from '@/lib/draw';
-import { exportPng, FORMATS } from '@/lib/png';
+import { exportPng, FORMATS, renderChart, toPng } from '@/lib/png';
+import { addToReport } from '@/lib/report';
+import { toCsv } from '@/lib/export';
 
 type Props = {
   series: ChartSeries[];
@@ -12,6 +14,9 @@ type Props = {
   name: string;
   height?: number;
   connect?: boolean;
+  alignAxes?: boolean;
+  /** El eje horizontal son nombres, no fechas: no se saltea ninguno. */
+  categorical?: boolean;
   styles?: Record<string, ChartStyle>;
   onStyle?: (key: string, style: ChartStyle) => void;
 };
@@ -24,7 +29,7 @@ function readPalette(element: Element): Palette {
   return { bg: get('--surface'), text: get('--chart-text'), axis: get('--chart-axis'), grid: get('--chart-grid') };
 }
 
-export default function Chart({ series, labels, name, height = 360, connect, styles, onStyle }: Props) {
+export default function Chart({ series, labels, name, height = 360, connect, alignAxes, categorical, styles, onStyle }: Props) {
   const [own, setOwn] = useState<Record<string, ChartStyle>>({});
   const [width, setWidth] = useState(0);
   const [theme, setTheme] = useState('');
@@ -40,7 +45,7 @@ export default function Chart({ series, labels, name, height = 360, connect, sty
     if (onStyle) onStyle(key, next);
     else setOwn(o => ({ ...o, [key]: next }));
   };
-  const model = buildModel(series, current);
+  const model = buildModel(series, current, { align: alignAxes });
   const narrow = width < 520;
 
   useEffect(() => {
@@ -60,15 +65,28 @@ export default function Chart({ series, labels, name, height = 360, connect, sty
     element.height = height * ratio;
     const ctx = element.getContext('2d')!;
     ctx.scale(ratio, ratio);
-    geometry.current = drawChart(ctx, { width, height, font: narrow ? 10 : 12, palette: readPalette(element), labels, model, connect, hover });
+    geometry.current = drawChart(ctx, { width, height, font: narrow ? 10 : 12, palette: readPalette(element), labels, model, connect, hover, categorical });
   });
 
   const save = async (format: keyof typeof FORMATS) => {
     setMessage('');
     try {
-      await exportPng(name, format, { labels, model, connect });
+      await exportPng(name, format, { labels, model, connect, categorical });
     } catch (e) {
       setMessage(e instanceof Error ? e.message : 'No se pudo exportar.');
+    }
+  };
+
+  const addReport = async () => {
+    setMessage('');
+    try {
+      const png = await toPng(await renderChart('page', { labels, model, connect, categorical }));
+      const fields = ['periodo', ...series.map(s => s.name)];
+      const csv = toCsv(fields, labels.map((l, i) => Object.fromEntries([['periodo', l], ...series.map(s => [s.name, s.values[i]])])));
+      const title = `${series.map(s => s.name).slice(0, 3).join(', ')}${series.length > 3 ? '…' : ''}`;
+      addToReport({ name, title: `${title} (${labels[0]} a ${labels.at(-1)})`, png, csv });
+    } catch (e) {
+      setMessage(e instanceof Error ? e.message : 'No se pudo agregar al informe.');
     }
   };
 
@@ -91,6 +109,7 @@ export default function Chart({ series, labels, name, height = 360, connect, sty
           {(Object.keys(FORMATS) as (keyof typeof FORMATS)[]).map(f => (
             <button key={f} className="download" onClick={() => save(f)}><ImageDown size={14} /> {FORMATS[f].label}</button>
           ))}
+          <button className="download" onClick={addReport}><FilePlus2 size={14} /> Agregar al informe</button>
         </div>
       </div>
       {model.warnings.map(w => <div className="notice" key={w}>{w}</div>)}

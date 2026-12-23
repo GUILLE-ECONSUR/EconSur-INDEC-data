@@ -1,4 +1,5 @@
 'use client';
+import { useUrlState } from '@/lib/url-state';
 import { useState } from 'react';
 import { Download, FileSpreadsheet, Info, Search } from 'lucide-react';
 import { loadCpi } from '@/lib/analysis';
@@ -6,7 +7,7 @@ import { useAsync } from '@/lib/hooks';
 import { downloadCsv, downloadExcel } from '@/lib/export';
 import { byId, loadOptions, normalize, optionLabel, type Row } from '@/lib/series';
 import * as S from '@/lib/stats';
-import { choose, fromInput, loadIndex, loadRange, relative, text, toInput, unique, usableRows } from '@/lib/prices';
+import { type Cascade, cascade, choose, fromInput, loadIndex, loadRange, relative, text, toInput, unique, usableRows } from '@/lib/prices';
 import Chart from './Chart';
 import BarChart from './BarChart';
 import type { Bar } from '@/lib/draw-bars';
@@ -30,25 +31,6 @@ type Period = keyof typeof PERIODS;
 const SHOW = { all: 'Todas', up: '15 mayores', down: '15 menores' };
 type Show = keyof typeof SHOW;
 
-/** Selectores en cascada: cada uno ofrece solo lo que existe dentro de lo ya elegido. */
-function cascade(all: Row[], chosen: Record<string, string>) {
-  let rows = all;
-  const choices: { field: string; label: string; values: string[]; value: string }[] = [];
-  for (const f of FILTERS) {
-    const values = unique(rows, f.field);
-    if (!values.length) continue;
-    let value = choose(values, chosen[f.field], f.preference);
-    // El clasificador por defecto es el que contiene el nivel general.
-    if (f.field === 'clasificador' && !values.includes(chosen[f.field])) {
-      const general = rows.find(r => normalize(text(r, 'nivel')) === 'nivel general');
-      if (general) value = text(general, 'clasificador');
-    }
-    rows = rows.filter(r => text(r, f.field) === value);
-    choices.push({ ...f, values, value });
-  }
-  return { rows, choices };
-}
-
 /** Una fila por apertura, con un nombre que no se repite. */
 function apertures(rows: Row[]) {
   const found = new Map<string, Row>();
@@ -69,15 +51,15 @@ export default function WholesalePrices({ version }: { version: number }) {
   const cpi = useAsync(`sipm-an:cpi:${version}`, signal => loadCpi(signal));
 
   // ---- Evolución ----
-  const [chosen, setChosen] = useState<Record<string, string>>({});
-  const [picked, setPicked] = useState<string[] | null>(null);
+  const [chosen, setChosen] = useUrlState<Record<string, string>>('may.chosen', {});
+  const [picked, setPicked] = useUrlState<string[] | null>('may.picked', null);
   const [search, setSearch] = useState('');
-  const [view, setView] = useState<LineView>('index');
-  const [adjust, setAdjust] = useState(false);
-  const [from, setFrom] = useState('');
-  const [to, setTo] = useState('');
+  const [view, setView] = useUrlState<LineView>('may.view', 'index');
+  const [adjust, setAdjust] = useUrlState('may.adjust', false);
+  const [from, setFrom] = useUrlState('may.from', '');
+  const [to, setTo] = useUrlState('may.to', '');
 
-  const line = cascade(usable.rows, chosen);
+  const line = cascade(usable.rows, FILTERS, chosen);
   const lineApertures = apertures(line.rows);
   const scope = JSON.stringify(line.choices.map(c => c.value));
   const ids = (picked ?? lineApertures.slice(0, 1).map(a => a.id)).filter(id => lineApertures.some(a => a.id === id));
@@ -102,17 +84,17 @@ export default function WholesalePrices({ version }: { version: number }) {
   const listed = lineApertures.filter(a => ids.includes(a.id) || !search || normalize(`${text(a.row, 'codigo_apertura')} ${a.name}`).includes(normalize(search)));
 
   // ---- Barras ----
-  const [barChosen, setBarChosen] = useState<Record<string, string>>({});
-  const [mode, setMode] = useState<Period>('ytd');
-  const [barFrom, setBarFrom] = useState('');
-  const [barTo, setBarTo] = useState('');
-  const [barAdjust, setBarAdjust] = useState(false);
-  const [show, setShow] = useState<Show>('all');
+  const [barChosen, setBarChosen] = useUrlState<Record<string, string>>('may.barChosen', {});
+  const [mode, setMode] = useUrlState<Period>('may.mode', 'ytd');
+  const [barFrom, setBarFrom] = useUrlState('may.barFrom', '');
+  const [barTo, setBarTo] = useUrlState('may.barTo', '');
+  const [barAdjust, setBarAdjust] = useUrlState('may.barAdjust', false);
+  const [show, setShow] = useUrlState<Show>('may.show', 'all');
 
   // Arranca en el primer nivel por debajo del general, que es el que tiene algo para comparar.
-  const nonGeneral = cascade(usable.rows, {}).choices.length ? usable.rows.filter(r => normalize(text(r, 'nivel')) !== 'nivel general') : [];
-  const firstLevel = unique(cascade(usable.rows, {}).choices.length ? nonGeneral : [], 'nivel')[0];
-  const bar = cascade(usable.rows, { ...(firstLevel ? { nivel: firstLevel } : {}), ...barChosen });
+  const nonGeneral = cascade(usable.rows, FILTERS, {}).choices.length ? usable.rows.filter(r => normalize(text(r, 'nivel')) !== 'nivel general') : [];
+  const firstLevel = unique(cascade(usable.rows, FILTERS, {}).choices.length ? nonGeneral : [], 'nivel')[0];
+  const bar = cascade(usable.rows, FILTERS, { ...(firstLevel ? { nivel: firstLevel } : {}), ...barChosen });
   const barApertures = apertures(bar.rows);
   const latest = options.data?.latest ? S.parsePeriod(options.data.latest)?.t : undefined;
   const ref = fromInput(barTo) ?? latest;
@@ -160,7 +142,7 @@ export default function WholesalePrices({ version }: { version: number }) {
   const barName = (field: string) => bar.choices.find(c => c.field === field)?.value ?? '';
   const caption = !validRange ? '' : `Variación ${barAdjust ? 'real (deflactada por IPC Nacional)' : 'nominal'} (%) · ${barName('indicador') || 'SIPM'}, ${barName('nivel')} · ${S.formatPeriod(ref!, 12)} vs. ${S.formatPeriod(against!, 12)}`;
 
-  const selects = (c: ReturnType<typeof cascade>, set: (v: Record<string, string>) => void) => c.choices
+  const selects = (c: Cascade, set: (v: Record<string, string>) => void) => c.choices
     .filter(x => x.values.length > 1)
     .map(x => (
       <label className="dim" key={x.field}>{x.label}

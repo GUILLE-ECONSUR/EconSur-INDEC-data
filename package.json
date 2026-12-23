@@ -1,9 +1,30 @@
 {
   "name": "series-ar-observatorio-indec",
-  "version": "7.0.0",
+  "version": "8.0.0",
   "private": true,
-  "engines": { "node": "22.x" },
-  "scripts": { "dev": "next dev", "build": "next build", "start": "next start", "typecheck": "tsc --noEmit", "verificar-api": "node --env-file=.env.local scripts/verificar-api.mjs" },
-  "dependencies": { "lucide-react": "^0.468.0", "next": "^16.5.1", "react": "^18.3.1", "react-dom": "^18.3.1", "write-excel-file": "4.1.1" },
-  "devDependencies": { "@types/node": "^22.10.2", "@types/react": "^18.3.18", "@types/react-dom": "^18.3.5", "typescript": "^5.7.2" }
+  "engines": {
+    "node": "22.x"
+  },
+  "scripts": {
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start",
+    "typecheck": "tsc --noEmit",
+    "verificar-api": "node --env-file=.env.local scripts/verificar-api.mjs",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "lucide-react": "^0.468.0",
+    "next": "16.5.3",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "write-excel-file": "4.1.1"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.2",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "typescript": "^5.7.2",
+    "vitest": "^5.1.2"
+  }
 }

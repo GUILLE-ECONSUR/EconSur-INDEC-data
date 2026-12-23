@@ -11,7 +11,7 @@ const CRC = Array.from({ length: 256 }, (_, n) => {
   for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
   return c >>> 0;
 });
-const crc32 = (bytes: Uint8Array) => (bytes.reduce((c, b) => CRC[(c ^ b) & 0xff] ^ (c >>> 8), 0xffffffff) ^ 0xffffffff) >>> 0;
+export const crc32 = (bytes: Uint8Array) => (bytes.reduce((c, b) => CRC[(c ^ b) & 0xff] ^ (c >>> 8), 0xffffffff) ^ 0xffffffff) >>> 0;
 
 /** Agrega el bloque pHYs (resolución) después de la cabecera del PNG. */
 async function withDpi(blob: Blob, dpi: number) {
@@ -31,10 +31,14 @@ async function withDpi(blob: Blob, dpi: number) {
 export const loadFonts = (font: number) =>
   Promise.all([`400 ${font}px "DM Sans"`, `600 ${font}px "DM Sans"`].map(f => document.fonts.load(f))).catch(() => {});
 
-export async function savePng(name: string, canvas: HTMLCanvasElement) {
+export async function toPng(canvas: HTMLCanvasElement) {
   const blob = await new Promise<Blob | null>(resolve => canvas.toBlob(resolve, 'image/png'));
   if (!blob) throw new Error('El navegador no pudo generar la imagen.');
-  const url = URL.createObjectURL(await withDpi(blob, 300));
+  return withDpi(blob, 300);
+}
+
+export async function savePng(name: string, canvas: HTMLCanvasElement) {
+  const url = URL.createObjectURL(await toPng(canvas));
   const a = document.createElement('a');
   a.href = url;
   a.download = `${name}.png`;
@@ -42,12 +46,16 @@ export async function savePng(name: string, canvas: HTMLCanvasElement) {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-export async function exportPng(name: string, format: keyof typeof FORMATS, options: Pick<DrawOptions, 'labels' | 'model' | 'connect'>) {
+export async function renderChart(format: keyof typeof FORMATS, options: Pick<DrawOptions, 'labels' | 'model' | 'connect' | 'categorical'>) {
   const { width, height, font } = FORMATS[format];
   await loadFonts(font);
   const canvas = document.createElement('canvas');
   canvas.width = width;
   canvas.height = height;
   drawChart(canvas.getContext('2d')!, { ...options, width, height, font, palette: EXPORT_PALETTE });
-  await savePng(name, canvas);
+  return canvas;
+}
+
+export async function exportPng(name: string, format: keyof typeof FORMATS, options: Parameters<typeof renderChart>[1]) {
+  await savePng(name, await renderChart(format, options));
 }

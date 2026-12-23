@@ -1,5 +1,5 @@
 'use client';
-import { useState } from 'react';
+import { useUrlState } from '@/lib/url-state';
 import { Info } from 'lucide-react';
 import { datasets } from '@/lib/catalog';
 import { useAsync } from '@/lib/hooks';
@@ -10,8 +10,8 @@ const COLORS = ['#257de0', '#f47230', '#00b894', '#f2a600', '#ee7fac', '#008a17'
 const MAX_SERIES = COLORS.length;
 
 export default function Compare({ version }: { version: number }) {
-  const [ids, setIds] = useState<string[]>(['ipc', 'salarios']);
-  const [base, setBase] = useState('');
+  const [ids, setIds] = useUrlState<string[]>('cmp.ids', ['ipc', 'salarios']);
+  const [base, setBase] = useUrlState('cmp.base', '');
   const { data, error, loading } = useAsync(ids.length > 1 ? `compare:${version}:${ids.join(',')}` : '', signal =>
     Promise.all(ids.map(async id => {
       const ds = byId(id);

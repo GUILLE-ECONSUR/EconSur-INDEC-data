@@ -1,10 +1,11 @@
 'use client';
 import { useEffect, useRef, useState } from 'react';
-import { Download, ImageDown } from 'lucide-react';
+import { Download, FilePlus2, ImageDown } from 'lucide-react';
 import { layoutBars, type Bar, type BarOptions } from '@/lib/draw-bars';
 import { EXPORT_PALETTE, type Palette } from '@/lib/draw';
-import { FORMATS, loadFonts, savePng } from '@/lib/png';
-import { downloadCsv } from '@/lib/export';
+import { FORMATS, loadFonts, savePng, toPng } from '@/lib/png';
+import { addToReport } from '@/lib/report';
+import { downloadCsv, toCsv } from '@/lib/export';
 
 type Props = Pick<BarOptions, 'bars' | 'caption' | 'decimals' | 'signed' | 'suffix'> & {
   /** Nombre del archivo exportado. */
@@ -49,21 +50,24 @@ export default function BarChart({ name, ...data }: Props) {
   });
 
   // El alto del PNG se ajusta a la cantidad de barras, para que ninguna quede comprimida.
-  const save = async (format: keyof typeof FORMATS) => {
-    setMessage('');
-    try {
-      const { width: w, font } = FORMATS[format];
-      await loadFonts(font);
-      const target = document.createElement('canvas');
-      const options = { ...data, width: w, font, palette: EXPORT_PALETTE };
-      target.width = w;
-      target.height = layoutBars(target.getContext('2d')!, options).height;
-      layoutBars(target.getContext('2d')!, options).draw();
-      await savePng(name, target);
-    } catch (e) {
-      setMessage(e instanceof Error ? e.message : 'No se pudo exportar.');
-    }
+  const render = async (format: keyof typeof FORMATS) => {
+    const { width: w, font } = FORMATS[format];
+    await loadFonts(font);
+    const target = document.createElement('canvas');
+    const options = { ...data, width: w, font, palette: EXPORT_PALETTE };
+    target.width = w;
+    target.height = layoutBars(target.getContext('2d')!, options).height;
+    layoutBars(target.getContext('2d')!, options).draw();
+    return target;
   };
+  const fields = ['categoria', 'valor', ...(data.bars.some(b => b.note) ? ['variacion_pct'] : []), 'detalle'];
+  const rows = data.bars.map(b => ({ categoria: b.label, valor: b.value, variacion_pct: b.change ?? '', detalle: data.caption }));
+  const attempt = async (task: () => Promise<void>) => {
+    setMessage('');
+    try { await task(); } catch (e) { setMessage(e instanceof Error ? e.message : 'No se pudo exportar.'); }
+  };
+  const save = (format: keyof typeof FORMATS) => attempt(async () => savePng(name, await render(format)));
+  const addReport = () => attempt(async () => addToReport({ name, title: data.caption, png: await toPng(await render('page')), csv: toCsv(fields, rows) }));
 
   return (
     <div className="chart">
@@ -73,10 +77,8 @@ export default function BarChart({ name, ...data }: Props) {
           {(Object.keys(FORMATS) as (keyof typeof FORMATS)[]).map(f => (
             <button key={f} className="download" onClick={() => save(f)}><ImageDown size={14} /> {FORMATS[f].label}</button>
           ))}
-          <button className="download" onClick={() => {
-            const fields = ['categoria', 'valor', ...(data.bars.some(b => b.note) ? ['variacion_pct'] : []), 'detalle'];
-            downloadCsv(name, fields, data.bars.map(b => ({ categoria: b.label, valor: b.value, variacion_pct: b.change ?? '', detalle: data.caption })));
-          }}><Download size={14} /> CSV</button>
+          <button className="download" onClick={() => downloadCsv(name, fields, rows)}><Download size={14} /> CSV</button>
+          <button className="download" onClick={addReport}><FilePlus2 size={14} /> Agregar al informe</button>
         </div>
       </div>
       {message && <div className="notice error">{message}</div>}

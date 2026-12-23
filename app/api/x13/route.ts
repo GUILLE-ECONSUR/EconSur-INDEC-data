@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { createHash } from 'node:crypto';
 import { runX13, X13Error } from '@/lib/x13';
-import { X13_OPTIONS, type X13Request } from '@/lib/x13-config';
+import { clientKey, rateLimiter } from '@/lib/rate-limit';
+import { X13_OPTIONS, type X13Request, type X13Response } from '@/lib/x13-config';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -8,7 +10,11 @@ export const maxDuration = 60;
 
 const MAX_OBSERVATIONS = 780; // límite de X-13
 
-const fail = (status: number, error: string) => NextResponse.json({ error }, { status });
+const fail = (status: number, error: string, headers?: Record<string, string>) => NextResponse.json({ error }, { status, headers });
+const limiter = rateLimiter(120, 60_000);
+// Resultados ya calculados, para no volver a ejecutar el programa con los mismos datos.
+const cache = new Map<string, X13Response>();
+const CACHE_SIZE = 200;
 const option = (list: object, value: unknown) => Object.prototype.hasOwnProperty.call(list, String(value));
 
 /** Solo números y opciones de una lista cerrada llegan al archivo de especificación. */
@@ -25,6 +31,8 @@ function parse(body: any): X13Request | null {
 }
 
 export async function POST(req: NextRequest) {
+  const wait = limiter(clientKey(req.headers));
+  if (wait) return fail(429, 'Demasiados cálculos seguidos. Probá de nuevo en un momento.', { 'Retry-After': String(wait) });
   const text = await req.text();
   if (text.length > 40_000) return fail(413, 'La serie es demasiado larga.');
   let request: X13Request | null = null;
@@ -33,7 +41,14 @@ export async function POST(req: NextRequest) {
   const minimum = request.freq === 12 ? 36 : 20;
   if (request.values.length < minimum) return fail(422, `Muy pocas observaciones (${request.values.length}): X-13 necesita al menos ${minimum}.`);
   try {
-    return NextResponse.json(await runX13(request), { headers: { 'Cache-Control': 'no-store' } });
+    const key = createHash('sha256').update(JSON.stringify(request)).digest('hex');
+    let result = cache.get(key);
+    if (!result) {
+      result = await runX13(request);
+      if (cache.size >= CACHE_SIZE) cache.delete(cache.keys().next().value!);
+      cache.set(key, result);
+    }
+    return NextResponse.json(result, { headers: { 'Cache-Control': 'no-store' } });
   } catch (error) {
     if (error instanceof X13Error) return fail(422, error.message);
     console.error(error);

@@ -2,6 +2,7 @@
 import { datasets, type Dataset } from './catalog';
 import { byId, isRate, loadOptions, loadSeries, normalize, optionLabel, resolveSelection, type Options, type Preferences, type Selection } from './series';
 import * as S from './stats';
+import { requestX13 } from './x13-client';
 import { X13_DEFAULTS, type X13Config, type X13Response } from './x13-config';
 
 export type Calc = 'level' | 'mom' | 'yoy' | 'ytd' | 'cumulative' | 'index';
@@ -97,13 +98,12 @@ export async function loadX13(loaded: Loaded, settings: Settings, cpi: S.TimeSer
   if (!keys.length) return { error: 'La serie no tiene datos.' };
   if (keys[keys.length - 1] - keys[0] + 1 !== keys.length) return { error: 'La serie tiene períodos faltantes y X-13 no lo admite.' };
   const used = keys.slice(-780);
-  const response = await fetch('/api/x13', {
-    method: 'POST', signal, headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ freq: series.freq, start: used[0], values: used.map(t => series.values.get(t)), config: settings.x13 ?? X13_DEFAULTS })
-  });
-  const payload = await response.json().catch(() => null);
-  if (!response.ok || !payload) return { error: payload?.error || `Error HTTP ${response.status} al desestacionalizar.` };
-  const result = payload as X13Response;
+  let result: X13Response;
+  try {
+    result = await requestX13({ freq: series.freq, start: used[0], values: used.map(t => series.values.get(t)!), config: settings.x13 ?? X13_DEFAULTS }, signal);
+  } catch (e) {
+    return { error: e instanceof Error ? e.message : 'No se pudo desestacionalizar.' };
+  }
   const toSeries = (values: number[]): S.TimeSeries => ({ freq: series.freq, values: new Map(used.map((t, i) => [t, values[i]])) });
   return { sa: toSeries(result.sa), tc: toSeries(result.tc), model: result.model, transform: result.transform };
 }

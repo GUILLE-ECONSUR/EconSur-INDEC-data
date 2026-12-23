@@ -1,10 +1,12 @@
 'use client';
+import { useUrlState } from '@/lib/url-state';
 import { useState } from 'react';
 import { Info, Search } from 'lucide-react';
 import BarChart from './BarChart';
 import * as B from '@/lib/breakdown';
 import { useAsync } from '@/lib/hooks';
-import { byId, fetchAll, fmt, loadOptions, query, toNumber } from '@/lib/series';
+import { byId, fmt, loadOptions, query } from '@/lib/series';
+import { groupTotals, type Group } from '@/lib/trade';
 import { formatBar, type Bar } from '@/lib/draw-bars';
 
 export const TRADE_VIEWS = [
@@ -20,19 +22,17 @@ const CONFIG = {
 type Period = 'month' | 'year12' | 'ytd';
 const PERIODS: Record<Period, string> = { month: 'Último mes', year12: 'Últimos 12 meses', ytd: 'Acumulado del año' };
 
-type Group = { code: string; total: number; suppressed: number };
-
 export default function TradeBreakdown({ view, version }: { view: (typeof TRADE_VIEWS)[number]; version: number }) {
   const ds = byId(view.base);
   const c = CONFIG[view.base];
-  const [period, setPeriod] = useState<Period>('month');
-  const [first, setFirst] = useState('');
-  const [second, setSecond] = useState('');
-  const [countries, setCountries] = useState<string[]>([]);
-  const [breakdown, setBreakdown] = useState('');
-  const [top, setTop] = useState(15);
-  const [order, setOrder] = useState<'value' | 'change'>('value');
-  const [against, setAgainst] = useState<'previous' | 'year'>('previous');
+  const [period, setPeriod] = useUrlState<Period>('com.period', 'month');
+  const [first, setFirst] = useUrlState('com.first', '');
+  const [second, setSecond] = useUrlState('com.second', '');
+  const [countries, setCountries] = useUrlState<string[]>('com.countries', []);
+  const [breakdown, setBreakdown] = useUrlState('com.breakdown', '');
+  const [top, setTop] = useUrlState('com.top', 15);
+  const [order, setOrder] = useUrlState<'value' | 'change'>('com.order', 'value');
+  const [against, setAgainst] = useUrlState<'previous' | 'year'>('com.against', 'previous');
   const [search, setSearch] = useState('');
 
   const names = useAsync(`options:${ds.id}:${version}`, signal => loadOptions(ds, signal));
@@ -50,15 +50,8 @@ export default function TradeBreakdown({ view, version }: { view: (typeof TRADE_
   const prevFrom = from === undefined ? undefined : from - lag;
   const prevTo = to === undefined ? undefined : to - lag;
 
-  /** Suma del valor agrupada por una columna; INDEC agrega en el servidor. */
-  const group = async (dim: string, filters: [string, string][], signal: AbortSignal, start = from!, end = to!): Promise<Group[]> => {
-    const p = new URLSearchParams({ select: `${dim},total:${c.value}.sum(),filas:count(),con_dato:${c.value}.count()`, order: dim });
-    p.append(ds.dateField, `gte.${B.periodOf(start)}`);
-    p.append(ds.dateField, `lte.${B.periodOf(end)}`);
-    for (const [k, v] of filters) p.append(k, v);
-    const { rows } = await fetchAll(ds.id, p, 3, signal);
-    return rows.map(r => ({ code: String(r[dim] ?? ''), total: toNumber(r.total) ?? 0, suppressed: Number(r.filas) - Number(r.con_dato) }));
-  };
+  const group = (dim: string, filters: [string, string][], signal: AbortSignal, start = from!, end = to!) =>
+    groupTotals(ds, c.value, dim, filters, start, end, signal);
   const f1: [string, string][] = first ? [[c.level1, `eq.${first}`]] : [];
   const f12: [string, string][] = second ? [...f1, [c.level2, `eq.${second}`]] : f1;
   const ready = from !== undefined;

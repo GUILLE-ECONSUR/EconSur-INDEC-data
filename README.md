@@ -1,6 +1,25 @@
 # Series AR · Observatorio económico INDEC
 
-Tablero web (Next.js 16, TypeScript, Recharts) sobre los **19 servicios** de la [API-INDEC](https://api.indec.gob.ar/datasets).
+Tablero web (Next.js 16, React 19, TypeScript) sobre los **19 servicios** de la [API-INDEC](https://api.indec.gob.ar/datasets).
+
+## Versión 8
+
+**Pantallas y funciones nuevas**
+- **Tablero de coyuntura:** los indicadores principales en una tabla, con descarga CSV y Excel.
+- **Balanza comercial:** exportaciones (FOB), importaciones (CIF), saldo y saldo por país.
+- **Precios y cantidades del comercio:** valor, peso neto y valor por kilo. El valor unitario no es un índice de precios.
+- **Poder de compra:** salarios deflactados por la canasta básica total o por la canasta de crianza.
+- **Informe:** "Agregar al informe" en cada gráfico y descarga de un ZIP con los PNG, las planillas CSV y un índice.
+- **Enlaces compartibles:** vista, filtros y fechas quedan en la dirección ("Copiar enlace").
+- **Tasas laborales** en puntos porcentuales, aporte del "resto" en el EMAE y selector de período para ver series discontinuadas.
+
+**Correcciones**
+- Los aportes del EMAE usan la misma escala en los dos ejes; las columnas del ICC muestran todos los nombres.
+- El proxy rechaza parámetros desconocidos y limita consultas por IP (1200 por minuto; X-13: 120). El contador vive en cada instancia del servidor: para un límite global, agregá una regla en Vercel Firewall.
+- "Actualizar" vuelve a consultar y se muestra la hora de la consulta a INDEC.
+
+**Mantenimiento**
+- Pruebas automáticas (`npm test`) y revisión en GitHub Actions (`.github/workflows/ci.yml`).
 
 ## Versión 7
 
@@ -66,13 +85,13 @@ Las series desestacionalizadas que publica INDEC (EMAE, IPI) siguen disponibles;
 ## Cómo funciona
 
 - El navegador consulta `/api/indec/[dataset]`; el servidor agrega el token, valida columnas y cachea cada respuesta 1 hora en la CDN.
-- Las series disponibles se leen de la API (combinaciones del último período). Las series discontinuadas se ven en la tabla, con "Solo la serie elegida" desactivado.
+- Las series disponibles se leen de la API (combinaciones del último período). Para una serie discontinuada, elegí un mes en "Series publicadas en".
 - Comercio exterior suma filas por período con las funciones de agregación de la API. Las celdas bajo secreto estadístico no se suman.
 - Para agregar un conjunto, editá `lib/catalog.ts`.
 
 ## Limitaciones
 
-- El proxy es público: cualquier visitante consume la cuota de tu token. Para un sitio con tráfico, activá en Vercel una regla de *rate limiting* sobre `/api/indec/*` o protegé el despliegue.
+- El proxy es público: cualquier visitante consume la cuota de tu token. El límite por IP es parcial; para un sitio con tráfico, activá en Vercel Firewall una regla sobre `/api/*` o protegé el despliegue.
 - El tablero no reemplaza las publicaciones oficiales. Cotejá cifras clave con los informes técnicos.
 
 ## Fuente y licencia

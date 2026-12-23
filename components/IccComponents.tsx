@@ -1,5 +1,5 @@
 'use client';
-import { useState } from 'react';
+import { useUrlState } from '@/lib/url-state';
 import { Download, FileSpreadsheet, Info } from 'lucide-react';
 import { loadCpi } from '@/lib/analysis';
 import { useAsync } from '@/lib/hooks';
@@ -7,7 +7,7 @@ import { downloadCsv, downloadExcel } from '@/lib/export';
 import { runX13 } from '@/lib/emae';
 import { byId, loadOptions, normalize, optionLabel, type Row } from '@/lib/series';
 import * as S from '@/lib/stats';
-import { choose, fromInput, loadIndex, text, toInput, unique, usableRows } from '@/lib/prices';
+import { cascade, choose, fromInput, loadIndex, text, toInput, unique, usableRows } from '@/lib/prices';
 import Chart from './Chart';
 import type { ChartSeries, ChartStyle } from '@/lib/chart';
 
@@ -23,23 +23,6 @@ const FILTERS: { field: string; label: string; preference: RegExp }[] = [
 const PERIODS = { month: 'Último mes', year: 'Últimos 12 meses', ytd: 'Acumulado del año', custom: 'Entre dos fechas' } as const;
 type PeriodKey = keyof typeof PERIODS;
 
-function cascade(all: Row[], chosen: Record<string, string>) {
-  let rows = all;
-  const choices: { field: string; label: string; values: string[]; value: string }[] = [];
-  for (const f of FILTERS) {
-    const values = unique(rows, f.field);
-    if (!values.length) continue;
-    let value = choose(values, chosen[f.field], f.preference);
-    if (f.field === 'clasificador' && !values.includes(chosen[f.field])) {
-      const general = rows.find(r => normalize(text(r, 'nivel')) === 'nivel general');
-      if (general) value = text(general, 'clasificador');
-    }
-    rows = rows.filter(r => text(r, f.field) === value);
-    choices.push({ ...f, values, value });
-  }
-  return { rows, choices };
-}
-
 function components(rows: Row[]) {
   const found = new Map<string, Row>();
   for (const r of rows) {
@@ -53,26 +36,24 @@ function components(rows: Row[]) {
       || text(a.row, 'codigo_apertura').localeCompare(text(b.row, 'codigo_apertura'), 'es', { numeric: true }));
 }
 
-const shortName = (s: string) => (s.length > 22 ? `${s.slice(0, 21)}…` : s);
-
 export default function IccComponents({ version }: { version: number }) {
   const ds = byId('icc');
   const options = useAsync(`icc-comp:options:${version}`, signal => loadOptions(ds, signal));
   const usable = usableRows(options.data?.rows ?? []);
   const cpi = useAsync(`icc-comp:cpi:${version}`, signal => loadCpi(signal));
 
-  const [chosen, setChosen] = useState<Record<string, string>>({});
-  const [picked, setPicked] = useState<string[] | null>(null);
-  const [sa, setSa] = useState<string[]>([]);
-  const [adjust, setAdjust] = useState(false);
-  const [constant, setConstant] = useState('');
-  const [from, setFrom] = useState('');
-  const [to, setTo] = useState('');
-  const [useBase, setUseBase] = useState(true);
-  const [baseText, setBase] = useState('');
-  const [styles, setStyles] = useState<Record<string, ChartStyle>>({});
+  const [chosen, setChosen] = useUrlState<Record<string, string>>('icc.chosen', {});
+  const [picked, setPicked] = useUrlState<string[] | null>('icc.picked', null);
+  const [sa, setSa] = useUrlState<string[]>('icc.sa', []);
+  const [adjust, setAdjust] = useUrlState('icc.adjust', false);
+  const [constant, setConstant] = useUrlState('icc.constant', '');
+  const [from, setFrom] = useUrlState('icc.from', '');
+  const [to, setTo] = useUrlState('icc.to', '');
+  const [useBase, setUseBase] = useUrlState('icc.useBase', true);
+  const [baseText, setBase] = useUrlState('icc.baseText', '');
+  const [styles, setStyles] = useUrlState<Record<string, ChartStyle>>('icc.styles', {});
 
-  const view = cascade(usable.rows, chosen);
+  const view = cascade(usable.rows, FILTERS, chosen);
   const list = components(view.rows);
   const scope = JSON.stringify(view.choices.map(c => c.value));
   const defaults = (() => {
@@ -126,14 +107,14 @@ export default function IccComponents({ version }: { version: number }) {
   const baseError = baseMonth !== undefined && months.length && !months.includes(baseMonth) ? 'El mes base debe estar dentro del período graficado.' : '';
 
   // ---- Barras verticales: componentes por período ----
-  const [periods, setPeriods] = useState<PeriodKey[]>(['month', 'year', 'ytd']);
-  const [barRef, setBarRef] = useState('');
-  const [barFrom, setBarFrom] = useState('');
+  const [periods, setPeriods] = useUrlState<PeriodKey[]>('icc.periods', ['month', 'year', 'ytd']);
+  const [barRef, setBarRef] = useUrlState('icc.barRef', '');
+  const [barFrom, setBarFrom] = useUrlState('icc.barFrom', '');
   const ref = fromInput(barRef) ?? dataLast;
   const customFrom = fromInput(barFrom) ?? (ref === undefined ? undefined : ref - 24);
   const against = (p: PeriodKey) => ref === undefined ? undefined : p === 'month' ? ref - 1 : p === 'year' ? ref - 12 : p === 'ytd' ? Math.floor(ref / 12) * 12 - 1 : customFrom;
   const togglePeriod = (p: PeriodKey) => setPeriods(list => (list.includes(p) ? list.filter(x => x !== p) : [...list, p]));
-  const barLabels = real.map(s => shortName(s.name));
+  const barLabels = real.map(s => s.name);
   const barSeries: ChartSeries[] = (Object.keys(PERIODS) as PeriodKey[]).filter(p => periods.includes(p)).map((p, i) => {
     const a = against(p);
     const name = p === 'custom' && a !== undefined && ref !== undefined ? `${S.formatPeriod(a, 12)} a ${S.formatPeriod(ref, 12)}` : PERIODS[p];
@@ -240,7 +221,7 @@ export default function IccComponents({ version }: { version: number }) {
           </label>
         </div>
         {barSeries.length && barLabels.length ? (
-          <div className="many-series"><Chart name="econsur-icc-barras" height={380} labels={barLabels} series={barSeries} styles={barStyles} onStyle={(k, st) => setStyles(x => ({ ...x, [k]: st }))} /></div>
+          <div className="many-series"><Chart name="econsur-icc-barras" height={440} categorical labels={barLabels} series={barSeries} styles={barStyles} onStyle={(k, st) => setStyles(x => ({ ...x, [k]: st }))} /></div>
         ) : <div className="chart-empty">{data.loading ? 'Calculando…' : 'Elegí al menos un período y un componente.'}</div>}
       </div>
     </div>

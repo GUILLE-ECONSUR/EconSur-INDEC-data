@@ -1,5 +1,5 @@
 'use client';
-import { useState } from 'react';
+import { useUrlState } from '@/lib/url-state';
 import Chart from './Chart';
 import { useAsync } from '@/lib/hooks';
 import * as B from '@/lib/breakdown';
@@ -12,13 +12,13 @@ const labelOf = (t: number) => `${B.periodOf(t).slice(4)}/${B.periodOf(t).slice(
 
 export default function EmaeSeries({ version }: { version: number }) {
   const data = useAsync(`emae-series:${version}`, signal => loadEmae(signal));
-  const [picked, setPicked] = useState<string[]>(DEFAULT);
-  const [fromText, setFrom] = useState('');
-  const [toText, setTo] = useState('');
-  const [fixBase, setFixBase] = useState(false);
-  const [baseText, setBase] = useState('');
-  const [kind, setKind] = useState<Kind>('original');
-  const [window, setWindow] = useState(3);
+  const [picked, setPicked] = useUrlState<string[]>('ems.picked', DEFAULT);
+  const [fromText, setFrom] = useUrlState('ems.fromText', '');
+  const [toText, setTo] = useUrlState('ems.toText', '');
+  const [fixBase, setFixBase] = useUrlState('ems.fixBase', false);
+  const [baseText, setBase] = useUrlState('ems.baseText', '');
+  const [kind, setKind] = useUrlState<Kind>('ems.kind', 'original');
+  const [window, setWindow] = useUrlState('ems.window', 3);
 
   const d = data.data;
   const seasonal = useAsync(d && needsSeasonal(kind) ? `emae-sa:${version}:${d.last}` : '', signal => loadSeasonal(d!, signal));
@@ -92,7 +92,7 @@ export default function EmaeSeries({ version }: { version: number }) {
         {x13 ? `${x13} de ${s.source.size} series se desestacionalizaron en la app con X-13ARIMA-SEATS (configuración del Laboratorio); el resto viene publicado por INDEC.` : 'Series desestacionalizadas publicadas por INDEC.'}
         {s.failed.length > 0 && <span>No se pudo desestacionalizar: {s.failed.join('; ')}</span>}
       </div>}
-      <style>{'.emae-picks{display:flex;flex-wrap:wrap;gap:6px 16px;margin:0 0 12px;font-size:10px}.emae-picks .check{display:flex;align-items:center;gap:5px}.many-series .chart-series{max-height:104px;overflow-y:auto}'}</style>
+      <style>{'.emae-picks{display:flex;flex-wrap:wrap;gap:6px 16px;margin:0 0 12px;font-size:11px}.emae-picks .check{display:flex;align-items:center;gap:5px}.many-series .chart-series{max-height:104px;overflow-y:auto}'}</style>
       {series.length ? (
         <div className="many-series"><Chart name={`econsur-emae-sectores-${kind}${useBase ? '-base100' : ''}`} labels={labels} series={series} height={380} /></div>
       ) : <div className="chart-empty">{data.loading || waiting ? (waiting ? 'Desestacionalizando series con X-13… puede demorar unos segundos' : 'Cargando series del EMAE…') : error ? '' : 'Elegí al menos una serie.'}</div>}

@@ -1,30 +1,17 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { datasets, type Dataset } from '@/lib/catalog';
+import { datasets } from '@/lib/catalog';
+import { clientKey, rateLimiter } from '@/lib/rate-limit';
+import { validateQuery } from '@/lib/validate';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
 
 const DEFAULT_BASE = 'https://api.indec.gob.ar/v1';
-const MAX_LIMIT = 1000;
-const MAX_OFFSET = 2_000_000;
-const MAX_PARAM_LENGTH = 300;
+// Un recorrido normal usa decenas de consultas; la base completa, cientos (el navegador espera y sigue).
+const limiter = rateLimiter(1200, 60_000);
 
-const fail = (status: number, error: string) =>
-  NextResponse.json({ error }, { status, headers: { 'Cache-Control': 'no-store' } });
-
-/** `columna`, o en comercio exterior `alias:columna.sum()`, `alias:columna.count()` y `alias:count()`. */
-function validSelect(item: string, ds: Dataset) {
-  if (ds.fields.includes(item)) return true;
-  if (!ds.aggregate) return false;
-  if (/^[a-z_]+:count\(\)$/.test(item)) return true;
-  const m = item.match(/^[a-z_]+:([A-Za-z_]+)\.(sum|count)\(\)$/);
-  return !!m && ds.measures.some(x => x.field === m[1]);
-}
-
-const toInt = (value: string | null, fallback: number, min: number, max: number) => {
-  const n = Number(value ?? fallback);
-  return Number.isInteger(n) ? Math.min(max, Math.max(min, n)) : fallback;
-};
+const fail = (status: number, error: string, extra: Record<string, string> = {}) =>
+  NextResponse.json({ error }, { status, headers: { 'Cache-Control': 'no-store', ...extra } });
 
 export async function GET(req: NextRequest, { params }: { params: Promise<{ dataset: string }> }) {
   const { dataset: id } = await params;
@@ -36,32 +23,13 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ data
   if (!token) return fail(503, 'Falta configurar la variable de entorno INDEC_API_TOKEN en el servidor.');
   if (!/^https:\/\/|^http:\/\/localhost(:\d+)?(\/|$)/.test(base)) return fail(500, 'INDEC_API_BASE_URL debe utilizar HTTPS.');
 
+  const wait = limiter(clientKey(req.headers));
+  if (wait) return fail(429, 'Demasiadas consultas seguidas. Probá de nuevo en un momento.', { 'Retry-After': String(wait) });
+
   const incoming = req.nextUrl.searchParams;
-  const out = new URLSearchParams();
-
-  for (const [key, value] of incoming.entries()) {
-    // Las listas `in.(…)` (varios países) pueden ser largas.
-    const factor = key === 'order' || key === 'select' ? 4 : value.startsWith('in.(') ? 8 : 1;
-    if (value.length > MAX_PARAM_LENGTH * factor) return fail(400, 'Parámetro demasiado largo.');
-    if (key === 'select') {
-      if (!value.split(',').every(c => validSelect(c, ds))) return fail(400, 'La selección contiene columnas no habilitadas.');
-      out.set(key, value);
-    } else if (key === 'order') {
-      const ok = value.split(',').every(part => {
-        const [column, direction, ...rest] = part.split('.');
-        return ds.fields.includes(column) && !rest.length && (!direction || direction === 'asc' || direction === 'desc');
-      });
-      if (!ok) return fail(400, 'El orden contiene columnas no habilitadas.');
-      out.set(key, value);
-    } else if (ds.fields.includes(key)) {
-      // `append` conserva filtros repetidos sobre una columna (p. ej. rango de años).
-      out.append(key, value);
-    }
-  }
-
-  out.set('limit', String(toInt(incoming.get('limit'), 100, 1, MAX_LIMIT)));
-  out.set('offset', String(toInt(incoming.get('offset'), 0, 0, MAX_OFFSET)));
-  if (!out.has('order') && !ds.aggregate) out.set('order', ds.primaryKey.join(','));
+  const checked = validateQuery(ds, incoming);
+  if ('error' in checked) return fail(400, checked.error);
+  const { out } = checked;
 
   const headers: Record<string, string> = { Authorization: `Bearer ${token}` };
   if (incoming.get('count') === '1') headers.Prefer = 'count=exact';
@@ -84,8 +52,10 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ data
       headers: {
         'Content-Type': 'application/json; charset=utf-8',
         'Content-Range': upstream.headers.get('content-range') || '',
-        // Caché compartida de 1 hora: protege la cuota del token.
-        'Cache-Control': 'public, max-age=0, s-maxage=3600, stale-while-revalidate=3600'
+        // Hora en que se consultó INDEC: la CDN la conserva junto con la respuesta.
+        'X-Fetched-At': new Date().toISOString(),
+        // Caché compartida: protege la cuota del token.
+        'Cache-Control': 'public, max-age=0, s-maxage=3600, stale-while-revalidate=600'
       }
     });
   } catch (error) {

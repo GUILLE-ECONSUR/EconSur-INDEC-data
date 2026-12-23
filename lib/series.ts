@@ -1,6 +1,7 @@
 // Lógica de consulta y armado de series. Una "serie" queda definida por un valor
 // en cada dimensión; nunca se mezclan regiones, rubros o tipos de indicador.
 import { datasets, type Dataset, type Measure } from './catalog';
+import { freshBucket } from './validate';
 
 export type Row = Record<string, unknown>;
 export type Selection = Record<string, string>;
@@ -12,13 +13,60 @@ const PAGE = 1000;
 const MAX_OPTION_PAGES = 30;
 export const NULL_VALUE = '\u0000null';
 
-export async function query(id: string, params: URLSearchParams, signal?: AbortSignal) {
-  const response = await fetch(`/api/indec/${id}?${params}`, { signal });
+export class ApiError extends Error {
+  constructor(message: string, public status: number, public retryAfter = 0) { super(message); }
+}
+export type QueryResult = { rows: Row[]; total: number | null };
+
+// Caché en el navegador: las vistas comparten las consultas y no se repiten las que están en curso.
+const CACHE_TTL = 10 * 60 * 1000;
+const CACHE_SIZE = 500;
+const cache = new Map<string, { at: number; result: Promise<QueryResult> }>();
+let refreshed = -1;
+let fetchedAt = '';
+const listeners = new Set<() => void>();
+export const subscribeFetchedAt = (fn: () => void) => { listeners.add(fn); return () => { listeners.delete(fn); }; };
+export const getFetchedAt = () => fetchedAt;
+
+/** Vacía la caché y pide al servidor datos nuevos (botón "Actualizar"). */
+export function refreshData(manual = true) {
+  cache.clear();
+  fetchedAt = '';
+  if (manual) refreshed = freshBucket(Date.now());
+  listeners.forEach(fn => fn());
+}
+
+async function request(url: string): Promise<QueryResult> {
+  const response = await fetch(url);
   const payload = await response.json().catch(() => null);
-  if (!response.ok) throw new Error(payload?.error || `Error HTTP ${response.status}`);
+  if (!response.ok) throw new ApiError(payload?.error || `Error HTTP ${response.status}`, response.status, Number(response.headers.get('retry-after')) || 0);
   if (!Array.isArray(payload)) throw new Error('La API devolvió un formato inesperado.');
+  // Se muestra la consulta más antigua de las que están en pantalla.
+  const at = response.headers.get('x-fetched-at');
+  if (at && (!fetchedAt || at < fetchedAt)) { fetchedAt = at; listeners.forEach(fn => fn()); }
   const total = response.headers.get('content-range')?.split('/')[1];
   return { rows: payload as Row[], total: total && total !== '*' ? Number(total) : null };
+}
+
+/** `cached: false` para recorridos enormes (base completa), que no conviene guardar en memoria. */
+export async function query(id: string, params: URLSearchParams, signal?: AbortSignal, { cached = true } = {}): Promise<QueryResult> {
+  signal?.throwIfAborted();
+  const fresh = refreshed === freshBucket(Date.now()) ? `&fresh=${refreshed}` : '';
+  const url = `/api/indec/${id}?${params}${fresh}`;
+  let hit = cached ? cache.get(url) : undefined;
+  if (!hit || Date.now() - hit.at > CACHE_TTL) {
+    // La consulta compartida no se cancela: la puede estar esperando otra vista.
+    const entry = { at: Date.now(), result: request(url) };
+    hit = entry;
+    if (cached) {
+      if (cache.size >= CACHE_SIZE) cache.delete(cache.keys().next().value!);
+      cache.set(url, entry);
+      entry.result.catch(() => { if (cache.get(url) === entry) cache.delete(url); });
+    }
+  }
+  const result = await hit.result;
+  signal?.throwIfAborted();
+  return result;
 }
 
 export async function fetchAll(id: string, base: URLSearchParams, maxPages: number, signal?: AbortSignal) {
@@ -92,8 +140,8 @@ function generalClassifier(rows: Row[]) {
 
 export type Options = { rows: Row[]; labels: Record<string, Record<string, string>>; latest: string; truncated: boolean };
 
-/** Combinaciones de dimensiones publicadas en el último período. */
-export async function loadOptions(ds: Dataset, signal?: AbortSignal): Promise<Options> {
+/** Combinaciones de dimensiones publicadas en el último período, o en `at` (series discontinuadas). */
+export async function loadOptions(ds: Dataset, signal?: AbortSignal, at = ''): Promise<Options> {
   const empty: Options = { rows: [], labels: {}, latest: '', truncated: false };
   if (ds.aggregate) {
     // Los códigos se traducen con el diccionario oficial.
@@ -107,9 +155,12 @@ export async function loadOptions(ds: Dataset, signal?: AbortSignal): Promise<Op
     return { ...empty, labels };
   }
   if (!ds.dims.length) return empty;
-  const last = await query(ds.id, new URLSearchParams({ select: ds.dateField, order: `${ds.dateField}.desc`, limit: '1' }), signal);
-  if (!last.rows.length) return empty;
-  const latest = String(last.rows[0][ds.dateField]);
+  let latest = at;
+  if (!latest) {
+    const last = await query(ds.id, new URLSearchParams({ select: ds.dateField, order: `${ds.dateField}.desc`, limit: '1' }), signal);
+    if (!last.rows.length) return empty;
+    latest = String(last.rows[0][ds.dateField]);
+  }
   const p = new URLSearchParams({ select: ds.dims.join(','), [ds.dateField]: `eq.${latest}`, order: ds.primaryKey.join(',') });
   const { rows, truncated } = await fetchAll(ds.id, p, MAX_OPTION_PAGES, signal);
   return { rows, latest, truncated, labels: {} };

@@ -29,13 +29,13 @@ export const cards: Card[] = [
 ];
 
 type Line = { label: string; value: number | undefined; unit: string };
-type Data = { value: string; period: string; detail: string; lines: Line[] };
+type Data = { value: string; period: string; detail: string; lines: Line[]; freq: S.Frequency; endMonth: number };
 
 const compact = new Intl.NumberFormat('es-AR', { notation: 'compact', maximumFractionDigits: 1 });
 const short = (n: number) => (Math.abs(n) >= 1e6 ? compact.format(n) : fmt(n));
 const last = (s: S.TimeSeries) => S.sortedKeys(s).at(-1);
 
-async function load(card: Card, signal: AbortSignal): Promise<Data> {
+export async function loadCard(card: Card, signal: AbortSignal): Promise<Data> {
   const spec: Spec = { key: card.dataset, dataset: card.dataset, chosen: {}, measure: card.measure ?? byId(card.dataset).measures[0].field, deflate: false, average: 0, calc: 'level', axis: 'left' };
   const get = (prefs?: Preferences) => loadRaw(spec, signal, prefs);
 
@@ -51,7 +51,7 @@ async function load(card: Card, signal: AbortSignal): Promise<Data> {
     const published = await loadRaw({ ...spec, chosen: headline }, signal, { tipo_de_indicador: [/^v_m$/] });
     const monthly = /(^|· )v_m($| ·)/i.test(published.detail) ? published.raw.values.get(t) : undefined;
     return {
-      value: `${fmt(monthly ?? mom.values.get(t))}%`, period: S.formatPeriod(t, index.raw.freq), detail: 'mensual',
+      value: `${fmt(monthly ?? mom.values.get(t))}%`, period: S.formatPeriod(t, index.raw.freq), detail: 'mensual', freq: index.raw.freq, endMonth: S.endMonth(t, index.raw.freq),
       lines: [
         { label: 'Interanual', value: S.percentChange(index.raw, 12).values.get(t), unit: '%' },
         { label: 'Acum. año', value: S.sinceDecember(index.raw).values.get(t), unit: '%' }
@@ -65,8 +65,11 @@ async function load(card: Card, signal: AbortSignal): Promise<Data> {
   if (t === undefined) throw new Error('Sin datos');
   const period = S.formatPeriod(t, s.freq);
 
+  const when = { freq: s.freq, endMonth: S.endMonth(t, s.freq) };
+
   if (card.kind === 'rate') {
     return {
+      ...when,
       value: `${fmt(s.values.get(t))}%`, period, detail: main.detail,
       lines: [
         { label: s.freq === 4 ? 'vs. trim. ant.' : 'vs. sem. ant.', value: S.difference(s, 1).values.get(t), unit: ' p.p.' },
@@ -76,7 +79,7 @@ async function load(card: Card, signal: AbortSignal): Promise<Data> {
   }
 
   const lines: Line[] = [];
-  const data: Data = { value: short(s.values.get(t)!), period, detail: main.detail, lines };
+  const data: Data = { ...when, value: short(s.values.get(t)!), period, detail: main.detail, lines };
   const adjusted = card.adjusted ? await get(card.adjusted).catch(() => undefined) : undefined;
   // Solo se rotula "desestacionalizada" si la API devolvió efectivamente esa serie.
   if (adjusted && /desestacionalizad/i.test(adjusted.detail) && last(adjusted.raw) === t) {
@@ -99,7 +102,7 @@ async function load(card: Card, signal: AbortSignal): Promise<Data> {
 }
 
 export default function MetricCard({ card, version }: { card: Card; version: number }) {
-  const { data, error, loading } = useAsync(`card:${card.dataset}:${version}`, signal => load(card, signal));
+  const { data, error, loading } = useAsync(`card:${card.dataset}:${version}`, signal => loadCard(card, signal));
   return (
     <article className="metric-card" title={data?.detail}>
       <div className="metric-top"><span>{card.title}</span><small>{data?.period}</small></div>

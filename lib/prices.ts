@@ -78,3 +78,25 @@ export async function loadRange(ds: Dataset, filters: [string, string][], period
   }
   return [...out.values()];
 }
+
+export type FilterDef = { field: string; label: string; preference: RegExp };
+export type Cascade = { rows: Row[]; choices: { field: string; label: string; values: string[]; value: string }[] };
+
+/** Selectores en cascada: cada uno ofrece solo lo que existe dentro de lo ya elegido. */
+export function cascade(all: Row[], filters: FilterDef[], chosen: Record<string, string>): Cascade {
+  let rows = all;
+  const choices: Cascade['choices'] = [];
+  for (const f of filters) {
+    const values = unique(rows, f.field);
+    if (!values.length) continue;
+    let value = choose(values, chosen[f.field], f.preference);
+    // El clasificador por defecto es el que contiene el nivel general.
+    if (f.field === 'clasificador' && !values.includes(chosen[f.field])) {
+      const general = rows.find(r => normalize(text(r, 'nivel')) === 'nivel general');
+      if (general) value = text(general, 'clasificador');
+    }
+    rows = rows.filter(r => text(r, f.field) === value);
+    choices.push({ ...f, values, value });
+  }
+  return { rows, choices };
+}

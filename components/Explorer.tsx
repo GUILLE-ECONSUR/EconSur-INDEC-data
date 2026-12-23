@@ -1,4 +1,5 @@
 'use client';
+import { useUrlState } from '@/lib/url-state';
 import { useState } from 'react';
 import { ChevronLeft, ChevronRight, Download, FileSpreadsheet, Info, Search, Table2 } from 'lucide-react';
 import { conventionalSigns, type Dataset } from '@/lib/catalog';
@@ -17,31 +18,33 @@ const MAX_EXPORT_PAGES = 50;
 const label = (s: string) => s.replace(/_/g, ' ');
 
 export default function Explorer({ ds, version }: { ds: Dataset; version: number }) {
-  const [chosen, setChosen] = useState<Selection>({});
-  const [base, setBase] = useState('');
-  const [measureField, setMeasureField] = useState(ds.measures[0]?.field ?? '');
-  const [onlySeries, setOnlySeries] = useState(ds.dims.length > 0);
-  const [search, setSearch] = useState('');
-  const [searchField, setSearchField] = useState('');
-  const [yearFrom, setYearFrom] = useState('');
-  const [yearTo, setYearTo] = useState('');
-  const [page, setPage] = useState(0);
-  const [limit, setLimit] = useState(100);
-  const [sort, setSort] = useState('');
+  const [chosen, setChosen] = useUrlState<Selection>('ex.chosen', {});
+  const [base, setBase] = useUrlState('ex.base', '');
+  const [measureField, setMeasureField] = useUrlState('ex.measureField', ds.measures[0]?.field ?? '');
+  const [onlySeries, setOnlySeries] = useUrlState('ex.onlySeries', ds.dims.length > 0);
+  const [search, setSearch] = useUrlState('ex.search', '');
+  const [searchField, setSearchField] = useUrlState('ex.searchField', '');
+  const [yearFrom, setYearFrom] = useUrlState('ex.yearFrom', '');
+  const [yearTo, setYearTo] = useUrlState('ex.yearTo', '');
+  const [page, setPage] = useUrlState('ex.page', 0);
+  const [limit, setLimit] = useUrlState('ex.limit', 100);
+  const [sort, setSort] = useUrlState('ex.sort', '');
   const [exporting, setExporting] = useState('');
   const [exportMessage, setExportMessage] = useState('');
-  const [dateFrom, setDateFrom] = useState('');
-  const [dateTo, setDateTo] = useState('');
-  const [adjust, setAdjust] = useState(false);
-  const [constant, setConstant] = useState('');
+  const [dateFrom, setDateFrom] = useUrlState('ex.dateFrom', '');
+  const [dateTo, setDateTo] = useUrlState('ex.dateTo', '');
+  const [adjust, setAdjust] = useUrlState('ex.adjust', false);
+  const [constant, setConstant] = useUrlState('ex.constant', '');
+  // Para series discontinuadas: listar las publicadas en un mes anterior.
+  const [at, setAt] = useUrlState('ex.at', '');
 
   const measure = ds.measures.find(m => m.field === measureField) ?? ds.measures[0];
-  const options = useAsync(`options:${ds.id}:${version}`, signal => loadOptions(ds, signal));
+  const options = useAsync(`options:${ds.id}:${version}:${at}`, signal => loadOptions(ds, signal, at.replace('-', '')));
   const resolved = options.data ? resolveSelection(ds, options.data, chosen) : undefined;
   const selectionKey = resolved ? JSON.stringify(resolved.selection) : '';
   // Las tablas sin dimensiones o los totales de comercio no dependen del listado de opciones.
   const seriesReady = !!measure && (!!resolved || ds.aggregate);
-  const series = useAsync(seriesReady ? `series:${ds.id}:${version}:${measureField}:${selectionKey}` : '', signal =>
+  const series = useAsync(seriesReady ? `series:${ds.id}:${version}:${measureField}:${selectionKey}:${at}` : '', signal =>
     loadSeries(ds, resolved?.selection ?? {}, measure, signal));
 
   // Filtros de la tabla de observaciones.
@@ -96,10 +99,10 @@ export default function Explorer({ ds, version }: { ds: Dataset; version: number
   const raw = series.data?.points ?? [];
 
   // IPI: se pueden sumar al gráfico la serie desestacionalizada, la tendencia-ciclo y la media móvil trimestral.
-  const [withSa, setWithSa] = useState(false);
-  const [withTc, setWithTc] = useState(false);
-  const [withMa, setWithMa] = useState(false);
-  const [maOf, setMaOf] = useState<'main' | 'sa'>('main');
+  const [withSa, setWithSa] = useUrlState('ex.withSa', false);
+  const [withTc, setWithTc] = useUrlState('ex.withTc', false);
+  const [withMa, setWithMa] = useUrlState('ex.withMa', false);
+  const [maOf, setMaOf] = useUrlState<'main' | 'sa'>('ex.maOf', 'main');
   const serieChoice = resolved?.choices.find(c => c.dim === 'serie');
   const serieNow = resolved?.selection.serie;
   const findSerie = (re: RegExp) => serieChoice?.options.find(o => re.test(o.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()));
@@ -204,6 +207,12 @@ export default function Explorer({ ds, version }: { ds: Dataset; version: number
                 </label>
               );
             })}
+            {ds.dateField === 'periodo' && ds.dims.length > 0 && ds.id !== 'pobreza' && ds.id !== 'mercado-trabajo' && (
+              <label className="dim">Series publicadas en
+                <input type="month" className="date-input" value={at} title="Dejalo vacío para el último período. Elegí un mes anterior para ver series discontinuadas." onChange={e => { setAt(e.target.value); setChosen({}); setPage(0); }} />
+              </label>
+            )}
+            {at && !options.loading && !options.data?.rows.length && <span className="updated">No hay series publicadas en ese mes.</span>}
             {options.loading && <span className="updated">Cargando series disponibles…</span>}
           </div>
           {options.data?.truncated && <div className="notice">El listado de series es muy extenso y se muestra incompleto. La tabla de abajo permite buscar el resto.</div>}

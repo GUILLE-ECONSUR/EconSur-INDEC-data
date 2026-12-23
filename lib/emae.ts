@@ -1,6 +1,7 @@
 // EMAE por sector: carga de datos y cálculos (puros) de grupos y aportes.
 import * as B from './breakdown';
 import { fetchAll, toNumber } from './series';
+import { requestX13 } from './x13-client';
 import { X13_DEFAULTS, type X13Response } from './x13-config';
 
 export const SECTOR_COLORS = ['#257de0', '#f47230', '#00b894', '#f2a600', '#ee7fac', '#008a17', '#8e5bd6', '#c0392b', '#17a2b8', '#7f8c8d', '#b8860b', '#2c3e50', '#e84393', '#6ab04c', '#a0522d'];
@@ -171,15 +172,8 @@ export async function runX13(values: B.Values, signal?: AbortSignal) {
   while (start > 0 && keys[start - 1] === keys[start] - 1) start--;
   const used = keys.slice(start).slice(-780); // X-13 admite hasta 780 observaciones: se conservan las más recientes
   if (used.length < 36) throw new Error('Muy pocas observaciones.');
-  const call = async (days: 'ar' | 'none', model: 'auto' | 'airline') => {
-    const response = await fetch('/api/x13', {
-      method: 'POST', signal, headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ freq: 12, start: used[0], values: used.map(t => values.get(t)), config: { ...X13_DEFAULTS, days, model } })
-    });
-    const payload = await response.json().catch(() => null);
-    if (!response.ok || !payload) throw new Error(payload?.error || `Error HTTP ${response.status}`);
-    return payload as X13Response;
-  };
+  const call = (days: 'ar' | 'none', model: 'auto' | 'airline') =>
+    requestX13({ freq: 12, start: used[0], values: used.map(t => values.get(t)!), config: { ...X13_DEFAULTS, days, model } }, signal);
   // Si X-13 no converge con la configuración habitual, se reintenta sin calendario y luego con el modelo Aerolínea.
   let r: X13Response | undefined;
   let failure: unknown;
