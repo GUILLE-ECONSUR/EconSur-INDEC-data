@@ -99,6 +99,9 @@ export default function Explorer({ ds, version }: { ds: Dataset; version: number
   const raw = series.data?.points ?? [];
 
   // IPI: se pueden sumar al gráfico la serie desestacionalizada, la tendencia-ciclo y la media móvil trimestral.
+  // Comercio exterior: medias móviles de la variable elegida.
+  const [ma3, setMa3] = useUrlState('ex.ma3', false);
+  const [ma12, setMa12] = useUrlState('ex.ma12', false);
   const [withSa, setWithSa] = useUrlState('ex.withSa', false);
   const [withTc, setWithTc] = useUrlState('ex.withTc', false);
   const [withMa, setWithMa] = useUrlState('ex.withMa', false);
@@ -128,9 +131,10 @@ export default function Explorer({ ds, version }: { ds: Dataset; version: number
   const rawMonths = valued.map(monthOf).filter((t): t is number => t !== undefined);
   const firstMonth = rawMonths.length ? Math.min(...rawMonths) : undefined;
   const lastMonth = rawMonths.length ? Math.max(...rawMonths) : undefined;
-  const rangeFrom = prices ? fromInput(dateFrom) ?? firstMonth : undefined;
-  const rangeTo = prices ? fromInput(dateTo) ?? lastMonth : undefined;
-  const points = !prices ? valued : valued.filter(p => { const t = monthOf(p); return t === undefined || ((rangeFrom === undefined || t >= rangeFrom) && (rangeTo === undefined || t <= rangeTo)); });
+  const dated = prices || !!ds.aggregate;
+  const rangeFrom = dated ? fromInput(dateFrom) ?? firstMonth : undefined;
+  const rangeTo = dated ? fromInput(dateTo) ?? lastMonth : undefined;
+  const points = !dated ? valued : valued.filter(p => { const t = monthOf(p); return t === undefined || ((rangeFrom === undefined || t >= rangeFrom) && (rangeTo === undefined || t <= rangeTo)); });
   const numeric = points.filter(p => p.value !== null);
   // En proyecciones de población se toma el año en curso, no el último año proyectado.
   const projection = ds.dateField === 'fecha';
@@ -170,6 +174,19 @@ export default function Explorer({ ds, version }: { ds: Dataset; version: number
     extraSeries.push({ key: 'ma', name: `Media móvil trimestral${maOf === 'sa' && saName ? ' (desest.)' : ''}`, color: '#8e5bd6', values: rebased(movingAvg(source)) });
   }
   const chartValues = points.map(p => (baseMonth === undefined ? p.value : basePoint && p.value !== null ? (p.value / basePoint.value!) * 100 : null));
+  if (ds.aggregate) {
+    // Se calculan sobre toda la serie (para que existan desde el inicio del rango) y usan la misma base 100 que la variable.
+    const monthly = S.toSeries(valued);
+    for (const [on, months, color] of [[ma3, 3, '#f47230'], [ma12, 12, '#00a37a']] as const) {
+      if (!on) continue;
+      const average = S.movingAverage(monthly, months);
+      extraSeries.push({ key: `ma${months}`, name: `Media móvil ${months} meses`, color, values: points.map(p => {
+        const t = monthOf(p);
+        const v = t === undefined ? undefined : average.values.get(t);
+        return v === undefined ? null : baseMonth === undefined ? v : basePoint?.value ? (v / basePoint.value) * 100 : null;
+      }) });
+    }
+  }
 
   return (
     <div className="data-panel">
@@ -224,7 +241,7 @@ export default function Explorer({ ds, version }: { ds: Dataset; version: number
             </div>
             {series.data?.duplicated && <div className="notice error">La selección todavía devuelve varios valores por período. Revisá los filtros antes de usar el gráfico.</div>}
             {!!series.data?.suppressed && <div className="notice">{fmt(series.data.suppressed)} celdas sin valor (secreto estadístico) no están incluidas en los totales.</div>}
-            {prices && (
+            {dated && (
               <div className="filters" data-testid="explorador-fechas">
                 <label className="dim">Desde
                   <input type="month" className="date-input" value={toInput(rangeFrom)} min={toInput(firstMonth)} max={toInput(lastMonth)} onChange={e => setDateFrom(e.target.value)} />
@@ -254,6 +271,12 @@ export default function Explorer({ ds, version }: { ds: Dataset; version: number
                     {base && <button className="clear-filters" onClick={() => setBase('')}>Ver valores originales</button>}
                     {base && basePoint && <span className="updated">{periodLabel(basePoint.period)} = 100</span>}
                     {base && !basePoint && <span className="updated">No hay datos desde esa fecha.</span>}
+                  </div>
+                )}
+                {ds.aggregate && (
+                  <div className="filters" data-testid="comercio-medias">
+                    <label className="check"><input type="checkbox" checked={ma3} onChange={e => setMa3(e.target.checked)} /> Agregar media móvil 3 meses</label>
+                    <label className="check"><input type="checkbox" checked={ma12} onChange={e => setMa12(e.target.checked)} /> Agregar media móvil 12 meses</label>
                   </div>
                 )}
                 {ipi && (

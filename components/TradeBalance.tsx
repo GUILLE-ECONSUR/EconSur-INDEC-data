@@ -13,7 +13,8 @@ import type { Bar } from '@/lib/draw-bars';
 
 export const BALANCE_VIEW = { id: 'balanza-comercial', base: 'exportaciones', category: 'Comercio exterior', title: 'Balanza comercial' };
 
-const MODES: Record<Accumulation, string> = { month: 'Mensual', year12: 'Suma móvil de 12 meses', ytd: 'Acumulado del año' };
+const MODES: Record<Accumulation, string> = { month: 'Mensual', months3: 'Suma móvil de 3 meses', year12: 'Suma móvil de 12 meses', ytd: 'Acumulado del año' };
+const STYLES: Record<string, ChartStyle> = { x: { type: 'bar', label: false }, m: { type: 'bar', label: false }, b: { type: 'markers', label: true } };
 const millions = (v: number | null) => (v === null ? null : v / 1e6);
 
 export default function TradeBalance({ version }: { version: number }) {
@@ -22,6 +23,7 @@ export default function TradeBalance({ version }: { version: number }) {
   const [fromText, setFrom] = useUrlState('bal.desde', '');
   const [toText, setTo] = useUrlState('bal.hasta', '');
 
+  const [styles, setStyles] = useUrlState('bal.estilos', STYLES);
   const data = useAsync(`balance:${version}`, async signal => {
     const series = await Promise.all([exp, imp].map(ds => loadSeries(ds, {}, ds.measures[0], signal)));
     const [exports, imports] = series.map(s => S.toSeries(s.points).values);
@@ -45,11 +47,10 @@ export default function TradeBalance({ version }: { version: number }) {
     { key: 'm', name: 'Importaciones (CIF)', color: '#f47230', axis: 'left', unit, values: rows.map(r => r.m) },
     { key: 'b', name: 'Saldo', color: '#00a37a', axis: 'left', unit, values: rows.map(r => r.balance) }
   ];
-  const styles: Record<string, ChartStyle> = { x: { type: 'bar', label: false }, m: { type: 'bar', label: false }, b: { type: 'markers', label: true } };
 
   // Socios comerciales en el período que termina en el último mes elegido.
   const end = shown.at(-1);
-  const start = end === undefined ? undefined : mode === 'month' ? end : mode === 'year12' ? end - 11 : Math.floor(end / 12) * 12;
+  const start = end === undefined ? undefined : mode === 'month' ? end : mode === 'months3' ? end - 2 : mode === 'year12' ? end - 11 : Math.floor(end / 12) * 12;
   const partners = useAsync(end === undefined ? '' : `balance-partners:${version}:${start}:${end}`, async signal => {
     const [x, m] = await Promise.all([
       groupTotals(exp, 'valor_FOB', 'pais_cod', [], start!, end!, signal),
@@ -93,7 +94,7 @@ export default function TradeBalance({ version }: { version: number }) {
             <div><small>Saldo</small><strong>US$ {fmt(Math.round(latest.balance))} M</strong></div>
           </div>
         )}
-        {rows.length ? <Chart name={`econsur-balanza-${mode}`} labels={rows.map(r => S.formatPeriod(r.t, 12))} series={series} styles={styles} onStyle={() => {}} height={400} />
+        {rows.length ? <Chart name={`econsur-balanza-${mode}`} labels={rows.map(r => S.formatPeriod(r.t, 12))} series={series} styles={styles} onStyle={(key, style) => setStyles(s => ({ ...s, [key]: style }))} height={400} />
           : <div className="chart-empty">{data.loading ? 'Consultando INDEC…' : error ? '' : 'No hay datos para ese período.'}</div>}
       </div>
       <div className="chart-card">

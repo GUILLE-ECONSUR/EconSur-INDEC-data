@@ -1,6 +1,6 @@
 'use client';
 import { useEffect, useState, useSyncExternalStore } from 'react';
-import { BarChart3, Database, ExternalLink, FlaskConical, GitCompareArrows, Info, PanelLeftClose, PanelLeftOpen, RefreshCw, Link2, TableProperties } from 'lucide-react';
+import { BarChart3, Database, ExternalLink, FlaskConical, GitCompareArrows, Info, PanelLeftClose, PanelLeftOpen, RefreshCw, Link2, TableProperties, ChevronDown, ChevronUp } from 'lucide-react';
 import { categories, conventionalSigns, datasets } from '@/lib/catalog';
 import MetricCard, { cards } from './MetricCard';
 import Explorer from './Explorer';
@@ -55,9 +55,13 @@ function Board() {
   const [version, setVersion] = useState(0);
 
   const [hidden, setHidden] = useState(false);
+  const [cardsClosed, setCardsClosed] = useState(false);
 
   useEffect(() => {
-    try { setHidden(localStorage.getItem('series-ar:menu') === 'oculto'); } catch {}
+    try {
+      setHidden(localStorage.getItem('series-ar:menu') === 'oculto');
+      setCardsClosed(localStorage.getItem('series-ar:tarjetas') === 'contraidas');
+    } catch {}
     // Con la pestaña abierta, vuelve a consultar INDEC cada hora.
     const timer = setInterval(() => { refreshData(false); setVersion(v => v + 1); }, 60 * 60 * 1000);
     return () => clearInterval(timer);
@@ -66,6 +70,11 @@ function Board() {
   const toggleMenu = () => setHidden(h => {
     try { localStorage.setItem('series-ar:menu', h ? 'visible' : 'oculto'); } catch {}
     return !h;
+  });
+
+  const toggleCards = () => setCardsClosed(c => {
+    try { localStorage.setItem('series-ar:tarjetas', c ? 'visibles' : 'contraidas'); } catch {}
+    return !c;
   });
 
   const open = (next: View) => { if (next !== view) { clearFilters(NAV); setView(next); } };
@@ -114,9 +123,12 @@ function Board() {
           <>
             <div className="section-head">
               <div><h2>Últimos datos publicados</h2><p>Último período disponible · variaciones calculadas sobre las series de INDEC.{fetchedAt && ` Consultado a INDEC el ${new Date(fetchedAt).toLocaleString('es-AR', { dateStyle: 'short', timeStyle: 'short' }).replace(/\.$/, '')}.`}</p></div>
-              <button className="refresh" onClick={() => { refreshData(); setVersion(v => v + 1); }}><RefreshCw size={14} /> Actualizar</button>
+              <div className="export-actions">
+                <button className="refresh" onClick={toggleCards} aria-expanded={!cardsClosed} title={cardsClosed ? 'Mostrar tarjetas' : 'Contraer tarjetas'}>{cardsClosed ? <ChevronDown size={14} /> : <ChevronUp size={14} />} {cardsClosed ? 'Mostrar tarjetas' : 'Contraer tarjetas'}</button>
+                <button className="refresh" onClick={() => { refreshData(); setVersion(v => v + 1); }}><RefreshCw size={14} /> Actualizar</button>
+              </div>
             </div>
-            <div className="metrics-grid">{cards.map(card => <MetricCard key={card.dataset} card={card} version={version} />)}</div>
+            {!cardsClosed && <div className="metrics-grid">{cards.map(card => <MetricCard key={card.dataset} card={card} version={version} />)}</div>}
           </>
         )}
 
@@ -187,7 +199,7 @@ function Board() {
           <p>Los valores se presentan en la unidad publicada por el INDEC. Las variaciones calculadas por el tablero son operaciones propias y pueden diferir de los informes técnicos por redondeos o metodología.</p>
           <div className="sign-grid">{Object.entries(conventionalSigns).map(([sign, text]) => <span key={sign}><b>{sign}</b> {text}</span>)}</div>
         </section>
-        <footer>Fuente: elaboración propia con base en datos del <a href="https://api.indec.gob.ar/" target="_blank" rel="noreferrer">Catálogo API-INDEC</a>. Licencia indicada por INDEC: Creative Commons CC BY-SA 4.0. <span>Series AR · EconSur · Versión 8.0</span></footer>
+        <footer>Fuente: elaboración propia con base en datos del <a href="https://api.indec.gob.ar/" target="_blank" rel="noreferrer">Catálogo API-INDEC</a>. Licencia indicada por INDEC: Creative Commons CC BY-SA 4.0. <span>Series AR · EconSur · Versión 8.1</span></footer>
       </section>
     </main>
   );

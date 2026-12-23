@@ -15,7 +15,7 @@ const FLOWS = {
   importaciones: { title: 'Importaciones', one: 'Uso económico', level: 'uso_economico_cod' }
 } as const;
 type Flow = keyof typeof FLOWS;
-const MODES: Record<Accumulation, string> = { month: 'Mensual', year12: 'Suma móvil de 12 meses', ytd: 'Acumulado del año' };
+const MODES: Record<Accumulation, string> = { month: 'Mensual', months3: 'Suma móvil de 3 meses', year12: 'Suma móvil de 12 meses', ytd: 'Acumulado del año' };
 
 export default function TradePrices({ version }: { version: number }) {
   const [flow, setFlow] = useUrlState<Flow>('pq.flujo', 'exportaciones');

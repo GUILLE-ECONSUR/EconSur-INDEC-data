@@ -2,6 +2,13 @@
 
 Tablero web (Next.js 16, React 19, TypeScript) sobre los **19 servicios** de la [API-INDEC](https://api.indec.gob.ar/datasets).
 
+## Versión 8.1
+
+- Botón para contraer las tarjetas de "Últimos datos publicados".
+- Exportaciones e importaciones: selector de fechas y medias móviles de 3 y 12 meses.
+- Balanza y precios y cantidades: suma móvil de 3 meses. En la balanza se corrigieron los selectores de tipo de gráfico y etiquetas.
+- Comparador: se agregan salarios privados registrados y públicos, mano de obra del ICC, precios mayoristas y canasta básica total en términos reales (IPC Nacional). Se quitan EMAE sectores, canasta de crianza y redeterminación.
+
 ## Versión 8
 
 **Pantallas y funciones nuevas**

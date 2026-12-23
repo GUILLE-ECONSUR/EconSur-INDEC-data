@@ -65,3 +65,45 @@ describe('comercio exterior', () => {
 });
 
 it('días hábiles: enero de 2024', () => expect(workingDays(2024 * 12)).toBe(22));
+
+import { COMPARE_OPTIONS, findRow, compareOption } from '../lib/compare';
+
+describe('suma móvil de 3 meses y comparador', () => {
+  it('suma tres meses y devuelve null si falta alguno', () => {
+    const v = new Map([[24000, 1], [24001, 2], [24002, 3]]);
+    expect(accumulate(v, 24002, 'months3')).toBe(6);
+    expect(accumulate(v, 24001, 'months3')).toBeNull();
+  });
+  it('ofrece las series reales y no las quitadas', () => {
+    const ids = COMPARE_OPTIONS.map(o => o.id);
+    for (const id of ['salarios-privados-reales', 'salarios-publicos-reales', 'icc-mano-obra-real', 'mayoristas-real', 'cbt-real']) expect(ids).toContain(id);
+    for (const id of ['emae-sectores', 'crianza', 'redeterminacion']) expect(ids).not.toContain(id);
+  });
+  it('no reemplaza una serie que no está publicada', () => {
+    const options = { rows: [{ descripcion: 'Sector privado no registrado', tipo_de_indicador: 'indice' }], labels: {}, latest: '', truncated: false };
+    expect(() => findRow(options, compareOption('salarios-privados-reales')!)).toThrow();
+  });
+});
+
+import { vi } from 'vitest';
+import { loadCompare } from '../lib/compare';
+
+describe('comparador: deflactación', () => {
+  it('deflacta solo las series reales', async () => {
+    const dims = { region: 'Nacional', clasificador: 'c', nivel: 'Nivel general', descripcion: 'Nivel general', codigo: '0', indicador: 'IPC', tipo_de_indicador: 'indice', tipo_de_indicador_descripcion: 'Índice', unidad_de_medida: 'i' };
+    vi.stubGlobal('fetch', async (url: string) => {
+      const u = new URL(url, 'http://x');
+      const wages = u.pathname.endsWith('/salarios');
+      const select = u.searchParams.get('select')!;
+      const row = wages ? { ...dims, descripcion: 'Sector público' } : dims;
+      const rows = select === 'periodo' ? [{ periodo: '202602' }]
+        : select.includes('valor') ? [{ periodo: '202602', valor: wages ? 300 : 200 }, { periodo: '202601', valor: 100 }]
+        : [row];
+      return new Response(JSON.stringify(rows));
+    });
+    const [ipc, real] = await loadCompare(['ipc', 'salarios-publicos-reales']);
+    expect(ipc.values.get('202602')! / ipc.values.get('202601')!).toBeCloseTo(2);
+    expect(real.values.get('202602')! / real.values.get('202601')!).toBeCloseTo(1.5);
+    vi.unstubAllGlobals();
+  });
+});
