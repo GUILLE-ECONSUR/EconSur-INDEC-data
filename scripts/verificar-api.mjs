@@ -1,4 +1,4 @@
-// Comprueba contra la API real que los 19 servicios respondan con las columnas del catálogo.
+// Comprueba contra la API real que los servicios respondan con las columnas del catálogo.
 // Uso: npm run verificar-api   (lee INDEC_API_TOKEN de .env.local)
 import { datasets } from '../lib/catalog.ts';
 

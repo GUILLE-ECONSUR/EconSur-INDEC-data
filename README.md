@@ -2,6 +2,11 @@
 
 Tablero web (Next.js 16, React 19, TypeScript) sobre los **19 servicios** de la [API-INDEC](https://api.indec.gob.ar/datasets).
 
+## Versión 8.2
+
+- Categoría nueva "Comercio y servicios": supermercados, autoservicios mayoristas, centros de compras, electrodomésticos y tendencia de negocios del comercio.
+- En ellas: filtros, selector de fechas, medias móviles de 3 y 12 meses, base 100, ajuste por IPC de los montos corrientes y descargas.
+
 ## Versión 8.1
 
 - Botón para contraer las tarjetas de "Últimos datos publicados".

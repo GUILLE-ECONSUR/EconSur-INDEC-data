@@ -87,3 +87,4 @@ input,select,textarea{background-color:var(--surface);color:var(--ink)}
 .summary-table{max-height:none}.summary-table td{font-size:11px}.summary-table td.late{color:var(--warn-text);font-weight:700}
 .primary{display:inline-flex;align-items:center;gap:6px}
 @media(max-width:760px){.topbar{flex-wrap:wrap}}
+.tabs{flex-wrap:wrap}

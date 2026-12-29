@@ -15,7 +15,7 @@ import { downloadCsv, downloadExcel } from '@/lib/export';
 import { fetchAll, fmt, isRate, loadOptions, loadSeries, optionLabel, periodLabel, query, resolveSelection, selectionParams, type Selection } from '@/lib/series';
 
 const MAX_EXPORT_PAGES = 50;
-const label = (s: string) => s.replace(/_/g, ' ');
+const label = (s: string) => s.replace(/_(nom|cod)$/, '').replace(/_/g, ' ');
 
 export default function Explorer({ ds, version }: { ds: Dataset; version: number }) {
   const [chosen, setChosen] = useUrlState<Selection>('ex.chosen', {});
@@ -91,9 +91,15 @@ export default function Explorer({ ds, version }: { ds: Dataset; version: number
   // Precios: rango de fechas y, salvo en el propio IPC, ajuste a precios constantes.
   const ipi = ds.id === 'ipi-manufacturero' || ds.id === 'ipi-minero';
   const prices = ds.category === 'Precios' || ds.id === 'icc' || ipi;
+  const survey = ds.category === 'Comercio y servicios';
   const selectionText = Object.values(resolved?.selection ?? {}).join(' ').normalize('NFD').replace(/[\u0300-\u036f]/g, '');
-  const adjustable = (ds.category === 'Precios' || ds.id === 'icc') && ds.id !== 'ipc' && !!measure && !isRate(resolved?.selection ?? {}, measure)
-    && !/\bice\b|inversa|coeficiente/i.test(selectionText);
+  // La unidad sale de la fila elegida: si hay una sola, no figura entre los filtros.
+  const chosenRow = resolved && options.data?.rows.find(r => Object.entries(resolved.selection).every(([d, v]) => String(r[d]) === v));
+  const published = typeof chosenRow?.unidad_de_medida === 'string' ? chosenRow.unidad_de_medida : resolved?.selection.unidad_de_medida;
+  // En las encuestas solo se deflactan los montos a precios corrientes, nunca índices ni cantidades.
+  const nominalSales = survey && /corriente/i.test(String(chosenRow?.tipo_de_precios ?? '')) && !/indice|cantidad|unidades/i.test(`${selectionText} ${published ?? ''} ${chosenRow?.tipo_de_indicador ?? ''}`.normalize('NFD').replace(/[\u0300-\u036f]/g, ''));
+  const adjustable = (((ds.category === 'Precios' || ds.id === 'icc') && ds.id !== 'ipc' && !/\bice\b|inversa|coeficiente/i.test(selectionText)) || nominalSales)
+    && !!measure && !isRate(resolved?.selection ?? {}, measure);
   const adjusting = adjust && adjustable;
   const cpi = useAsync(adjusting ? `explorer:cpi:${version}` : '', signal => loadCpi(signal));
   const raw = series.data?.points ?? [];
@@ -131,7 +137,7 @@ export default function Explorer({ ds, version }: { ds: Dataset; version: number
   const rawMonths = valued.map(monthOf).filter((t): t is number => t !== undefined);
   const firstMonth = rawMonths.length ? Math.min(...rawMonths) : undefined;
   const lastMonth = rawMonths.length ? Math.max(...rawMonths) : undefined;
-  const dated = prices || !!ds.aggregate;
+  const dated = prices || survey || !!ds.aggregate;
   const rangeFrom = dated ? fromInput(dateFrom) ?? firstMonth : undefined;
   const rangeTo = dated ? fromInput(dateTo) ?? lastMonth : undefined;
   const points = !dated ? valued : valued.filter(p => { const t = monthOf(p); return t === undefined || ((rangeFrom === undefined || t >= rangeFrom) && (rangeTo === undefined || t <= rangeTo)); });
@@ -174,7 +180,11 @@ export default function Explorer({ ds, version }: { ds: Dataset; version: number
     extraSeries.push({ key: 'ma', name: `Media móvil trimestral${maOf === 'sa' && saName ? ' (desest.)' : ''}`, color: '#8e5bd6', values: rebased(movingAvg(source)) });
   }
   const chartValues = points.map(p => (baseMonth === undefined ? p.value : basePoint && p.value !== null ? (p.value / basePoint.value!) * 100 : null));
-  if (ds.aggregate) {
+  // En las encuestas la leyenda (y el PNG) dice qué apertura se está mirando.
+  const detail = !survey ? '' : ['jurisdiccion_nom', 'area_geografica_nom', 'sector_encuestado', 'grupo_de_articulos', 'rubro', 'articulo', 'canal_de_venta', 'medio_de_pago', 'tipo_de_comprobante', 'tipo_de_indicador_descripcion', 'respuesta_seleccionada', 'tipo_de_precios', 'serie']
+    .map(d => String(chosenRow?.[d] ?? '')).filter(v => v && !/^(no aplica|total|ambas|original)$/i.test(v)).map(v => ` · ${v}`).join('');
+  const averaged = !!ds.aggregate || (survey && !rate);
+  if (averaged) {
     // Se calculan sobre toda la serie (para que existan desde el inicio del rango) y usan la misma base 100 que la variable.
     const monthly = S.toSeries(valued);
     for (const [on, months, color] of [[ma3, 3, '#f47230'], [ma12, 12, '#00a37a']] as const) {
@@ -216,7 +226,7 @@ export default function Explorer({ ds, version }: { ds: Dataset; version: number
             {resolved?.choices.map(({ dim, options: values }) => {
               const names = options.data?.labels[dim];
               return (
-                <label className="dim" key={dim}>{label(dim.replace(/_cod$/, ''))}
+                <label className="dim" key={dim}>{label(dim)}
                   <select value={resolved.selection[dim] ?? ''} onChange={e => { setChosen(c => ({ ...c, [dim]: e.target.value })); setPage(0); }}>
                     {ds.aggregate && <option value="">Total (todos)</option>}
                     {values.map(v => <option key={v} value={v}>{optionLabel(v, names)}</option>)}
@@ -237,7 +247,7 @@ export default function Explorer({ ds, version }: { ds: Dataset; version: number
           <div className="chart-card">
             <div className="chart-head">
               <div><strong>Evolución temporal</strong><small>{series.loading ? 'Consultando histórico…' : `${numeric.length} observaciones de la serie seleccionada`}</small></div>
-              <span className="chart-unit">{measure.unit ?? resolved?.selection.unidad_de_medida ?? 'Unidad publicada por INDEC'}</span>
+              <span className="chart-unit">{measure.unit ?? published ?? 'Unidad publicada por INDEC'}</span>
             </div>
             {series.data?.duplicated && <div className="notice error">La selección todavía devuelve varios valores por período. Revisá los filtros antes de usar el gráfico.</div>}
             {!!series.data?.suppressed && <div className="notice">{fmt(series.data.suppressed)} celdas sin valor (secreto estadístico) no están incluidas en los totales.</div>}
@@ -273,7 +283,7 @@ export default function Explorer({ ds, version }: { ds: Dataset; version: number
                     {base && !basePoint && <span className="updated">No hay datos desde esa fecha.</span>}
                   </div>
                 )}
-                {ds.aggregate && (
+                {averaged && (
                   <div className="filters" data-testid="comercio-medias">
                     <label className="check"><input type="checkbox" checked={ma3} onChange={e => setMa3(e.target.checked)} /> Agregar media móvil 3 meses</label>
                     <label className="check"><input type="checkbox" checked={ma12} onChange={e => setMa12(e.target.checked)} /> Agregar media móvil 12 meses</label>
@@ -294,7 +304,7 @@ export default function Explorer({ ds, version }: { ds: Dataset; version: number
                   </div>
                 )}
                 <Chart name={`econsur-${ds.id}`} labels={points.map(p => periodLabel(p.period))} height={340}
-                  series={[{ key: 'serie', name: `${ds.title}${ds.measures.length > 1 ? ` · ${measure.label}` : ''}${ipi && serieNow ? ` · ${serieNow}` : ''}${adjusting ? ` · a precios de ${S.formatPeriod(constantMonth!, 12)}` : ''}`, color: '#257de0', axis: 'left', unit: baseMonth !== undefined ? 'base 100' : measure.unit ?? resolved?.selection.unidad_de_medida ?? (rate ? '%' : 'índice'), values: chartValues }, ...extraSeries.map(e => ({ ...e, axis: 'left' as const, unit: baseMonth !== undefined ? 'base 100' : measure.unit ?? resolved?.selection.unidad_de_medida ?? 'índice' }))]} />
+                  series={[{ key: 'serie', name: `${ds.title}${detail}${ds.measures.length > 1 ? ` · ${measure.label}` : ''}${ipi && serieNow ? ` · ${serieNow}` : ''}${adjusting ? ` · a precios de ${S.formatPeriod(constantMonth!, 12)}` : ''}`, color: '#257de0', axis: 'left', unit: baseMonth !== undefined ? 'base 100' : measure.unit ?? published ?? (rate ? '%' : 'índice'), values: chartValues }, ...extraSeries.map(e => ({ ...e, axis: 'left' as const, unit: baseMonth !== undefined ? 'base 100' : measure.unit ?? published ?? 'índice' }))]} />
                 <div className="analysis-strip">
                   <div><small>{projection ? 'Valor para el año en curso' : 'Último valor'}</small><strong>{fmt(last?.value)}</strong></div>
                   <div><small>{rate ? 'Cambio vs. anterior (p.p.)' : 'Variación vs. período anterior'}</small><strong>{change === null ? '—' : `${change >= 0 ? '+' : ''}${fmt(change)}${rate ? ' p.p.' : '%'}`}</strong></div>

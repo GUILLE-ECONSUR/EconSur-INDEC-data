@@ -107,3 +107,22 @@ describe('comparador: deflactación', () => {
     vi.unstubAllGlobals();
   });
 });
+
+import { byId, resolveSelection } from '../lib/series';
+
+describe('encuestas de comercio', () => {
+  it('arranca en la serie original, en índice, a precios constantes y en el total', () => {
+    const base = { serie: 'Original', tipo_de_indicador: 'indice', tipo_de_precios: 'Constantes', jurisdiccion_nom: 'Total', grupo_de_articulos: 'Total' };
+    const rows = [
+      { ...base, jurisdiccion_nom: 'Chaco' }, { ...base, grupo_de_articulos: 'Bebidas' }, { ...base, tipo_de_precios: 'Corrientes' },
+      { ...base, serie: 'Desestacionalizada' }, base
+    ];
+    const { selection } = resolveSelection(byId('supermercados'), { rows, labels: {}, latest: '202610', truncated: false }, {});
+    expect(selection).toEqual({ serie: "Original", tipo_de_precios: "Constantes", jurisdiccion_nom: "Total", grupo_de_articulos: "Total" });
+  });
+  it('no usa el período de referencia como filtro en la encuesta de tendencia', () => {
+    const ds = byId('tendencia-comercio');
+    expect(ds.dims).not.toContain('periodo_referencia');
+    expect(ds.fields).toContain('periodo_referencia');
+  });
+});

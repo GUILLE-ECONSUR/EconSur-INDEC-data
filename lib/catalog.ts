@@ -1,4 +1,4 @@
-// Catálogo de los 19 servicios de la API-INDEC (https://api.indec.gob.ar/v1).
+// Catálogo de los 24 servicios integrados de la API-INDEC (https://api.indec.gob.ar/v1).
 // Columnas y claves primarias según la especificación OpenAPI del catálogo.
 // Los nombres distinguen mayúsculas: no normalizarlos.
 
@@ -24,6 +24,8 @@ export type Dataset = {
   /** Comercio exterior: se suman las filas por período en el servidor de INDEC. */
   aggregate?: boolean;
   notes?: string;
+  /** Valor inicial preferido por dimensión, de mayor a menor prioridad (texto sin acentos, en minúscula). */
+  defaults?: Record<string, RegExp[]>;
 };
 
 type Def = Omit<Dataset, 'numeric' | 'dims' | 'measures' | 'dateField'> &
@@ -43,6 +45,30 @@ const PRECIOS_DIMS = cols('region,clasificador,nivel,descripcion,codigo,indicado
 
 const pct = (field: string, label: string): Measure => ({ field, label, unit: '%' });
 const ars = (field: string, label: string): Measure => ({ field, label, unit: 'ARS' });
+
+// Encuestas de comercio y servicios. Las columnas salen de la documentación de cada servicio.
+const TOTAL = [/^total( del)?( pais)?$/, /total (del )?pais|^nacional$/, /^total general$/, /^total/, /^ambos|^ambas|^todos/];
+const SURVEY_DEFAULTS: Record<string, RegExp[]> = {
+  serie: [/^original/, /^serie original/],
+  tipo_de_indicador: [/^indice/, /^ventas/, /^indicador/],
+  tipo_de_precios: [/constante/, /corriente/],
+  area_geografica_nom: TOTAL, jurisdiccion_nom: TOTAL, grupo_de_articulos: TOTAL, rubro: TOTAL, articulo: TOTAL,
+  canal_de_venta: TOTAL, medio_de_pago: TOTAL, tipo_de_comprobante: TOTAL, sector_encuestado: TOTAL,
+  tipo_de_indicador_descripcion: [/confianza/, /^indice/],
+  respuesta_seleccionada: [/no aplica/]
+};
+
+/** `dims` va en el orden en que se eligen; `key` agrega las columnas de la clave que no son filtros. */
+function survey(d: Pick<Dataset, 'id' | 'title' | 'description' | 'endpoint' | 'notes'> & { dims: string; extra?: string }): Dataset {
+  const dims = cols(d.dims);
+  const extra = d.extra ? cols(d.extra) : [];
+  return {
+    ...d, category: 'Comercio y servicios', dateField: 'periodo', dims, measures: VALOR, defaults: SURVEY_DEFAULTS,
+    numeric: cols('periodo,anio,mes,valor'),
+    primaryKey: ['periodo', ...dims.filter(x => x !== 'jurisdiccion_cod'), ...extra],
+    fields: ['periodo', 'anio', 'mes', ...dims, ...extra, 'valor']
+  };
+}
 
 export const datasets: Dataset[] = [
   long({ id: 'ipc', title: 'Índice de Precios al Consumidor (IPC)', category: 'Precios', description: 'Nivel general, divisiones y aperturas por región.', endpoint: 'ipc_nacional', primaryKey: PRECIOS_PK, fields: PRECIOS_FIELDS, dims: PRECIOS_DIMS }),
@@ -97,6 +123,20 @@ export const datasets: Dataset[] = [
     primaryKey: cols('periodo,anio,mes,indicador,cuadro_web,codigo_ClaNAE_2010,codigo_CPC_2_1,serie,descripcion,tipo_de_indicador,unidad_de_medida'),
     fields: cols('periodo,anio,mes,indicador,cuadro_web,codigo_ClaNAE_2010,codigo_CPC_2_1,serie,descripcion,tipo_de_indicador,unidad_de_medida,valor'),
     dims: cols('indicador,cuadro_web,descripcion,codigo_ClaNAE_2010,codigo_CPC_2_1,serie,tipo_de_indicador,unidad_de_medida') }),
+
+  survey({ id: 'supermercados', title: 'Encuesta de supermercados', description: 'Ventas mensuales por jurisdicción, grupo de artículos, canal y medio de pago. Desde enero de 2017.', endpoint: 'encuesta_supermercados',
+    dims: 'serie,tipo_de_indicador,tipo_de_indicador_descripcion,tipo_de_precios,jurisdiccion_nom,jurisdiccion_cod,grupo_de_articulos,canal_de_venta,medio_de_pago,unidad_de_medida,cuadro_web' }),
+  survey({ id: 'autoservicios-mayoristas', title: 'Encuesta de autoservicios mayoristas', description: 'Ventas mensuales por área, grupo de artículos, canal, medio de pago y comprobante. Desde enero de 2017.', endpoint: 'encuesta_autoservicios',
+    dims: 'serie,tipo_de_indicador,tipo_de_indicador_descripcion,tipo_de_precios,area_geografica_nom,grupo_de_articulos,canal_de_venta,medio_de_pago,tipo_de_comprobante,unidad_de_medida,cuadro_web' }),
+  survey({ id: 'centros-compras', title: 'Encuesta de centros de compras', description: 'Ventas en centros de compras por área y rubro. Desde enero de 2017.', endpoint: 'centros_compras',
+    dims: 'serie,tipo_de_indicador,tipo_de_indicador_descripcion,tipo_de_precios,area_geografica_nom,rubro,unidad_de_medida,cuadro_web' }),
+  survey({ id: 'electrodomesticos', title: 'Electrodomésticos y artículos para el hogar', description: 'Ventas y unidades por área, grupo, artículo, canal y medio de pago. Desde enero de 2020.', endpoint: 'encuesta_electrodomesticos',
+    dims: 'tipo_de_indicador,tipo_de_indicador_descripcion,tipo_de_precios,area_geografica_nom,grupo_de_articulos,articulo,canal_de_venta,medio_de_pago,unidad_de_medida,cuadro_web',
+    notes: 'Ventas a precios corrientes, sin IVA ni cargos por financiación.' }),
+  // `periodo_referencia` no es un filtro: en las expectativas cambia cada mes y cortaría la serie en un solo dato.
+  survey({ id: 'tendencia-comercio', title: 'Tendencia de negocios · Comercio', description: 'Encuesta cualitativa a supermercados y autoservicios mayoristas. Desde enero de 2020.', endpoint: 'etn_comercio',
+    dims: 'tipo_de_indicador,tipo_de_indicador_descripcion,sector_encuestado,pregunta_respondida,respuesta_seleccionada,unidad_de_medida,cuadro_web', extra: 'periodo_referencia',
+    notes: 'Las preguntas sobre expectativas se refieren a los tres meses siguientes (columna periodo_referencia).' }),
 
   long({ id: 'icc', title: 'Costo de la construcción (ICC)', category: 'Construcción', description: 'Materiales, mano de obra y gastos generales.', endpoint: 'icc_precios_construccion',
     primaryKey: cols('indicador,codigo_apertura,codigo_CPC_1,clasificador,nivel,descripcion,periodo,anio,mes,tipo_de_indicador,tipo_de_indicador_descripcion,region,unidad_de_medida'),

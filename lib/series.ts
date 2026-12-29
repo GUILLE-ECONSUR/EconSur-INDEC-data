@@ -185,7 +185,7 @@ export function resolveSelection(ds: Dataset, options: Options, chosen: Selectio
     if (!values.length) continue;
     const value = values.includes(chosen[dim]) ? chosen[dim]
       : (dim === 'clasificador' ? generalClassifier(rows) : undefined)
-        ?? pick(values, [...(preferences[dim] ?? []), ...(DEFAULTS[dim] ?? [])]);
+        ?? pick(values, [...(preferences[dim] ?? []), ...(ds.defaults?.[dim] ?? []), ...(DEFAULTS[dim] ?? [])]);
     rows = rows.filter(r => text(r) === value);
     // Solo se filtra por las dimensiones que realmente distinguen series.
     if (values.length > 1) {
@@ -225,7 +225,7 @@ export async function loadSeries(ds: Dataset, selection: Selection, measure: Mea
 }
 
 export const isRate = (selection: Selection, measure: Measure) =>
-  measure.unit === '%' || Object.values(selection).some(v => /^v_|^var|incidencia/.test(normalize(v)));
+  measure.unit === '%' || Object.values(selection).some(v => /^v_|^var|incidencia|^porcentaje|^balance/.test(normalize(v)));
 
 export const optionLabel = (value: string, labels?: Record<string, string>) =>
   value === NULL_VALUE ? '(sin dato)' : value === 'T_31_A' ? 'Total 31 aglomerados urbanos' : labels?.[value] ?? value;
