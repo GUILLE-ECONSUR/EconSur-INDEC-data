@@ -126,3 +126,25 @@ describe('encuestas de comercio', () => {
     expect(ds.fields).toContain('periodo_referencia');
   });
 });
+
+import { headlineRow, measuresFor, realSales, isTotal } from '../lib/surveys';
+
+describe('encuestas: aperturas y deflactación', () => {
+  const sales = { tipo_de_indicador: 'ventas', tipo_de_indicador_descripcion: 'Ventas', tipo_de_precios: 'Corrientes', unidad_de_medida: 'miles de pesos', serie: 'original', cuadro_web: '1', jurisdiccion_nom: 'Total', grupo_de_articulos: 'Total' };
+  const rows = [sales, { ...sales, jurisdiccion_nom: 'Chaco' }, { ...sales, jurisdiccion_nom: 'Chaco', grupo_de_articulos: 'Bebidas' },
+    { ...sales, tipo_de_precios: 'Constantes', tipo_de_indicador: 'indice' }, { ...sales, jurisdiccion_nom: '24 partidos del Gran Buenos Aires' }];
+  it('abre por una columna dejando las demás en el total', () => {
+    const [measure] = measuresFor(rows, 'jurisdiccion_nom');
+    expect(measure.categories).toBe(2);
+    expect(measuresFor(rows, 'grupo_de_articulos')).toEqual([]);
+    expect(isTotal('Total 24 partidos')).toBe(false);
+  });
+  it('no toma otra serie cuando la pedida no está', () => {
+    expect(headlineRow(rows, 'current')).toEqual(sales);
+    expect(headlineRow(rows, 'adjusted')).toBeUndefined();
+  });
+  it('deflacta y no duplica cuadros', () => {
+    const data = [{ periodo: '202601', jurisdiccion_nom: 'Chaco', cuadro_web: '1', valor: 100 }, { periodo: '202601', jurisdiccion_nom: 'Chaco', cuadro_web: '2', valor: 999 }];
+    expect(realSales(data, 'jurisdiccion_nom', new Map([[2026 * 12, 2]])).categories.get('Chaco')!.get(2026 * 12)).toBe(50);
+  });
+});

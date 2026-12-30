@@ -1,10 +1,11 @@
 'use client';
 import { useAsync } from '@/lib/hooks';
 import { headlineCpi, loadCpi, loadRaw, type Spec } from '@/lib/analysis';
-import { byId, fmt, loadOptions, type Preferences } from '@/lib/series';
+import { byId, fmt, loadOptions, type Options, type Preferences, type Selection } from '@/lib/series';
 import * as S from '@/lib/stats';
 
-type Kind = 'index' | 'inflation' | 'rate';
+// `points`: indicadores de opinión, que se comparan por diferencia.
+type Kind = 'index' | 'inflation' | 'rate' | 'points';
 export type Card = {
   dataset: string;
   title: string;
@@ -15,6 +16,9 @@ export type Card = {
   adjusted?: Preferences;
   real?: boolean;
   flow?: boolean;
+  /** Elige la serie mirando las filas publicadas; si no está, informa el motivo en lugar de tomar otra. */
+  choose?: (options: Options) => Selection;
+  chooseAdjusted?: (options: Options) => Selection;
 };
 
 export const cards: Card[] = [
@@ -37,7 +41,8 @@ const last = (s: S.TimeSeries) => S.sortedKeys(s).at(-1);
 
 export async function loadCard(card: Card, signal: AbortSignal): Promise<Data> {
   const spec: Spec = { key: card.dataset, dataset: card.dataset, chosen: {}, measure: card.measure ?? byId(card.dataset).measures[0].field, deflate: false, average: 0, calc: 'level', axis: 'left' };
-  const get = (prefs?: Preferences) => loadRaw(spec, signal, prefs);
+  const get = async (prefs?: Preferences, choose = card.choose) =>
+    loadRaw(choose ? { ...spec, chosen: choose(await loadOptions(byId(card.dataset), signal)) } : spec, signal, prefs);
 
   if (card.kind === 'inflation') {
     // Siempre Nacional · Nivel general: se fijan región, clasificador, nivel y apertura.
@@ -67,6 +72,17 @@ export async function loadCard(card: Card, signal: AbortSignal): Promise<Data> {
 
   const when = { freq: s.freq, endMonth: S.endMonth(t, s.freq) };
 
+  if (card.kind === 'points') {
+    return {
+      ...when,
+      value: fmt(s.values.get(t)), period, detail: main.detail,
+      lines: [
+        { label: 'Mensual', value: S.difference(s, 1).values.get(t), unit: ' pts' },
+        { label: 'Interanual', value: S.difference(s, s.freq).values.get(t), unit: ' pts' }
+      ]
+    };
+  }
+
   if (card.kind === 'rate') {
     return {
       ...when,
@@ -80,7 +96,8 @@ export async function loadCard(card: Card, signal: AbortSignal): Promise<Data> {
 
   const lines: Line[] = [];
   const data: Data = { ...when, value: short(s.values.get(t)!), period, detail: main.detail, lines };
-  const adjusted = card.adjusted ? await get(card.adjusted).catch(() => undefined) : undefined;
+  const adjusted = card.adjusted || card.chooseAdjusted
+    ? await get(card.adjusted, card.chooseAdjusted).catch(() => undefined) : undefined;
   // Solo se rotula "desestacionalizada" si la API devolvió efectivamente esa serie.
   if (adjusted && /desestacionalizad/i.test(adjusted.detail) && last(adjusted.raw) === t) {
     data.value = short(adjusted.raw.values.get(t)!);

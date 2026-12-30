@@ -10,6 +10,8 @@ import Chart from './Chart';
 import EmaeSectors from './EmaeSectors';
 import EmaeSeries from './EmaeSeries';
 import IpiComponents from './IpiComponents';
+import SurveyBars from './SurveyBars';
+import { CHARTS } from '@/lib/surveys';
 import { useAsync, useDebounced } from '@/lib/hooks';
 import { downloadCsv, downloadExcel } from '@/lib/export';
 import { fetchAll, fmt, isRate, loadOptions, loadSeries, optionLabel, periodLabel, query, resolveSelection, selectionParams, type Selection } from '@/lib/series';
@@ -317,6 +319,7 @@ export default function Explorer({ ds, version }: { ds: Dataset; version: number
       ) : <div className="notice">Este conjunto es un diccionario de códigos y no contiene series temporales.</div>}
 
       {ds.id === 'emae' && <EmaeSectors version={version} />}
+      {CHARTS[ds.id] && <SurveyBars datasetId={ds.id} title={ds.title} version={version} />}
       {(ds.id === 'ipi-manufacturero' || ds.id === 'ipi-minero') && <IpiComponents ds={ds} version={version} />}
 
       <div className="table-head">

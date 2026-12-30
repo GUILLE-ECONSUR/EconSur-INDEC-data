@@ -4,6 +4,7 @@ import { useAsync } from '@/lib/hooks';
 import { downloadCsv, downloadExcel } from '@/lib/export';
 import { fmt, type Row } from '@/lib/series';
 import { cards, loadCard, type Card } from './MetricCard';
+import { surveyCards } from './survey-cards';
 
 // Los indicadores del panel más los que no entran en las tarjetas.
 const EXTRA: Card[] = [
@@ -22,7 +23,7 @@ const LIMIT: Record<number, number> = { 12: 3, 4: 5, 2: 8, 1: 18 };
 
 export default function Summary({ version }: { version: number }) {
   const { data, loading } = useAsync(`summary:${version}`, async signal =>
-    Promise.all(ALL.map(async card => {
+    Promise.all([...ALL, ...await surveyCards(signal)].map(async card => {
       try { return { card, data: await loadCard(card, signal), error: '' }; }
       catch (e) { return { card, data: undefined, error: e instanceof Error ? e.message : 'Error' }; }
     })));

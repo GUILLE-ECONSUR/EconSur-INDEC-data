@@ -2,6 +2,11 @@
 
 Tablero web (Next.js 16, React 19, TypeScript) sobre los **19 servicios** de la [API-INDEC](https://api.indec.gob.ar/datasets).
 
+## Versión 8.3
+
+- Tablero de coyuntura: ventas a precios constantes y corrientes (con variación real) de supermercados, autoservicios mayoristas y centros de compras; ventas de electrodomésticos; índice de confianza de la encuesta de tendencia por sector.
+- Supermercados, autoservicios mayoristas y centros de compras: barras horizontales con la variación real (deflactada por IPC Nacional) del último mes, del acumulado del año o entre fechas, por cada apertura.
+
 ## Versión 8.2
 
 - Categoría nueva "Comercio y servicios": supermercados, autoservicios mayoristas, centros de compras, electrodomésticos y tendencia de negocios del comercio.
