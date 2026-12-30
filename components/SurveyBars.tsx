@@ -4,7 +4,7 @@ import BarChart from './BarChart';
 import PeriodRange, { rangeError, resolveRange, type Range } from './PeriodRange';
 import * as B from '@/lib/breakdown';
 import { useAsync } from '@/lib/hooks';
-import { CHARTS, loadSales, measuresFor, surveyOptions } from '@/lib/surveys';
+import { CHARTS, loadByIndicator, loadSales, measuresFor, surveyOptions } from '@/lib/surveys';
 import type { Bar } from '@/lib/draw-bars';
 
 type Window = 'month' | 'ytd' | 'range';
@@ -20,9 +20,12 @@ export default function SurveyBars({ datasetId, title, version }: { datasetId: s
 
   const dim = dims.find(d => d.dim === dimChosen) ?? dims[0];
   const options = useAsync(`survey-options:${datasetId}:${version}`, signal => surveyOptions(datasetId, signal));
-  const measures = options.data ? measuresFor(options.data.rows, dim.dim) : [];
+  const measures = options.data ? measuresFor(options.data.rows, dim.dim, datasetId === 'electrodomesticos') : [];
   const measure = measures.find(m => m.key === measureChosen) ?? measures[0];
-  const sales = useAsync(measure ? `survey-sales:${datasetId}:${dim.dim}:${version}:${measure.key}` : '', signal => loadSales(datasetId, dim.dim, measure!, signal));
+  const byIndicator = dim.dim === 'tipo_de_indicador';
+  const sales = useAsync(measure ? `survey-sales:${datasetId}:${dim.dim}:${version}:${byIndicator ? 'todas' : measure.key}` : '',
+    signal => (byIndicator ? loadByIndicator(datasetId, measures, signal) : loadSales(datasetId, dim.dim, measure!, signal)));
+  const money = byIndicator ? measures.some(m => m.money) : measure?.money ?? true;
 
   const data = sales.data && Number.isFinite(sales.data.last) ? sales.data : undefined;
   let range: Range | undefined;
@@ -47,22 +50,25 @@ export default function SurveyBars({ datasetId, title, version }: { datasetId: s
   }
 
   const comparison = !range ? '' : `${B.rangeLabel(range.from, range.to)}${range.mode === 'yoy' ? ` vs. ${B.rangeLabel(range.from - 12, range.to - 12)}` : ' (punta a punta)'}`;
-  const caption = `Variación real (%) · ${title} por ${dim.label.toLowerCase()} · ventas a precios corrientes deflactadas por IPC · ${comparison}`;
+  const basis = byIndicator ? 'montos en pesos deflactados por IPC; cantidades sin ajuste'
+    : money ? 'ventas a precios corrientes deflactadas por IPC' : `${measure!.label}, sin ajuste por precios`;
+  const heading = byIndicator ? 'Variación por tipo de indicador' : money ? 'Variación real de las ventas' : 'Variación de las cantidades vendidas';
+  const caption = `Variación ${money && !byIndicator ? 'real ' : ''}(%) · ${title} por ${dim.label.toLowerCase()} · ${basis} · ${comparison}`;
   const loading = options.loading || sales.loading;
   const error = options.error || sales.error;
 
   return (
     <div className="chart-card" data-testid="encuesta-barras">
       <div className="chart-head">
-        <div><strong>Variación real de las ventas</strong><small>Ajustada por IPC Nacional, Nivel general · barras horizontales</small></div>
+        <div><strong>{heading}</strong><small>{money ? 'Pesos corrientes ajustados por IPC Nacional, Nivel general' : 'Cantidades, sin ajuste por precios'} · barras horizontales</small></div>
       </div>
       {error && <div className="notice error">{error}</div>}
       <div className="filters">
-        <label className="dim">Ventas por
+        <label className="dim">Abrir por
           <select value={dim.dim} onChange={e => { setDim(e.target.value); setMeasure(''); }}>{dims.map(d => <option key={d.dim} value={d.dim}>{d.label}</option>)}</select>
         </label>
-        {measures.length > 1 && (
-          <label className="dim">Medida
+        {measures.length > 1 && !byIndicator && (
+          <label className="dim">Indicador
             <select value={measure!.key} onChange={e => setMeasure(e.target.value)}>{measures.map(m => <option key={m.key} value={m.key}>{m.label}</option>)}</select>
           </label>
         )}
@@ -86,7 +92,7 @@ export default function SurveyBars({ datasetId, title, version }: { datasetId: s
       {bars.length && range && !invalid ? (
         <BarChart name={`econsur-${datasetId}-${dim.dim.replace(/_nom$/, '')}-${B.periodOf(range.from)}-${B.periodOf(range.to)}`} bars={bars} caption={caption} signed suffix="%" />
       ) : !invalid && !error && (
-        <div className="chart-empty">{loading ? 'Calculando…' : options.data && !measure ? `INDEC no publica en el último período montos a precios corrientes por ${dim.label.toLowerCase()}.` : 'No hay datos completos para ese período.'}</div>
+        <div className="chart-empty">{loading ? 'Calculando…' : options.data && !measure ? `INDEC no publica en el último período datos por ${dim.label.toLowerCase()}.` : 'No hay datos completos para ese período.'}</div>
       )}
     </div>
   );

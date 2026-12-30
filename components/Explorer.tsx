@@ -11,6 +11,7 @@ import EmaeSectors from './EmaeSectors';
 import EmaeSeries from './EmaeSeries';
 import IpiComponents from './IpiComponents';
 import SurveyBars from './SurveyBars';
+import SurveyPie from './SurveyPie';
 import { CHARTS } from '@/lib/surveys';
 import { useAsync, useDebounced } from '@/lib/hooks';
 import { downloadCsv, downloadExcel } from '@/lib/export';
@@ -320,6 +321,7 @@ export default function Explorer({ ds, version }: { ds: Dataset; version: number
 
       {ds.id === 'emae' && <EmaeSectors version={version} />}
       {CHARTS[ds.id] && <SurveyBars datasetId={ds.id} title={ds.title} version={version} />}
+      {ds.id === 'tendencia-comercio' && <SurveyPie version={version} />}
       {(ds.id === 'ipi-manufacturero' || ds.id === 'ipi-minero') && <IpiComponents ds={ds} version={version} />}
 
       <div className="table-head">

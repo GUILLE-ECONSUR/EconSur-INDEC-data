@@ -148,3 +148,24 @@ describe('encuestas: aperturas y deflactación', () => {
     expect(realSales(data, 'jurisdiccion_nom', new Map([[2026 * 12, 2]])).categories.get('Chaco')!.get(2026 * 12)).toBe(50);
   });
 });
+
+import { answersByMonth } from '../lib/surveys';
+
+describe('electrodomésticos y tendencia', () => {
+  const base = { tipo_de_indicador_descripcion: 'Ventas', tipo_de_precios: 'corrientes', unidad_de_medida: 'miles de pesos', tipo_de_indicador: 'ventas', area_geografica_nom: 'Total', grupo_de_articulos: 'Línea blanca', articulo: 'Cocinas' };
+  const units = { ...base, tipo_de_indicador: 'cantidad', tipo_de_indicador_descripcion: 'Cantidad', unidad_de_medida: 'unidades', grupo_de_articulos: 'Total', articulo: 'Total' };
+  it('no trata las cantidades como pesos', () => {
+    const found = measuresFor([{ ...base, grupo_de_articulos: 'Total', articulo: 'Total' }, units], 'tipo_de_indicador', true);
+    expect(found.map(m => m.money)).toEqual([true, false]);
+    expect(measuresFor([units], 'tipo_de_indicador')).toEqual([]);
+  });
+  it('abre por artículo aunque pertenezca a un grupo', () => {
+    expect(measuresFor([base], 'articulo', true)[0].categories).toBe(1);
+    const data = [{ ...base, articulo: 'Total', periodo: '202601', valor: 5 }];
+    expect(realSales(data, 'articulo', null, ['grupo_de_articulos']).total).toBeNull();
+  });
+  it('arma las respuestas de una pregunta', () => {
+    const row = { periodo: '202601', pregunta_respondida: 'P', respuesta_seleccionada: 'Sube', unidad_de_medida: 'porcentaje', valor: 40 };
+    expect(answersByMonth([row, { ...row, pregunta_respondida: 'Q' }], 'P').get(2026 * 12)!.answers.get('Sube')).toBe(40);
+  });
+});

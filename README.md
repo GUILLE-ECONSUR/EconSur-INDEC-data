@@ -2,6 +2,11 @@
 
 Tablero web (Next.js 16, React 19, TypeScript) sobre los **19 servicios** de la [API-INDEC](https://api.indec.gob.ar/datasets).
 
+## Versión 8.4
+
+- Electrodomésticos: barras horizontales por tipo de indicador, área geográfica, grupo de artículos, artículo, canal de venta y medio de pago. Los montos en pesos se deflactan por IPC Nacional; las cantidades no.
+- Tendencia de negocios · Comercio: gráfico de torta del porcentaje de respuesta, con selector de sector encuestado, pregunta y mes.
+
 ## Versión 8.3
 
 - Tablero de coyuntura: ventas a precios constantes y corrientes (con variación real) de supermercados, autoservicios mayoristas y centros de compras; ventas de electrodomésticos; índice de confianza de la encuesta de tendencia por sector.
